@@ -136,7 +136,11 @@ impl KeyMintTa {
         Ok(info)
     }
 
-    pub(crate) fn get_rpc_hardware_info(&self) -> Result<HardwareInfo, Error> {
+    /// Retrieves the hardware information for the Remote Key Provisioning component.
+    ///
+    /// This information is used to populate the RpcHardwareInfo structure returned by
+    /// the IRemotelyProvisionedComponent.getHardwareInfo() AIDL method.
+    pub fn get_rpc_hardware_info(&self) -> Result<HardwareInfo, Error> {
         match &self.rpc_info {
             RpcInfo::V2(rpc_info_v2) => Ok(HardwareInfo {
                 version_number: IRPC_V2,
@@ -155,7 +159,11 @@ impl KeyMintTa {
         }
     }
 
-    pub(crate) fn generate_ecdsa_p256_keypair(
+    /// Generates an ECDSA P-256 key pair for remote provisioning.
+    ///
+    /// The public key is returned in a COSE_Key structure, MACed with the
+    /// device's RKP MAC key. The private key is stored securely and a handle is returned.
+    pub fn generate_ecdsa_p256_keypair(
         &mut self,
         test_mode: rpc::TestMode,
     ) -> Result<(MacedPublicKey, Vec<u8>), Error> {
@@ -214,7 +222,11 @@ impl KeyMintTa {
         Err(km_err!(Unimplemented, "GenerateCertificateRequest is only required for RKP before v3"))
     }
 
-    pub(crate) fn generate_cert_req_v2(
+    /// Generates a v2 Certificate Signing Request (CSR) for the given keys.
+    ///
+    /// This method constructs the CBOR structure for the CSR, including device information,
+    /// DICE chain artifacts, and signs the request.
+    pub fn generate_cert_req_v2(
         &self,
         keys_to_sign: Vec<MacedPublicKey>,
         challenge: &[u8],
