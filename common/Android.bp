@@ -45,6 +45,7 @@ rust_library {
     srcs: ["src/lib.rs"],
     host_supported: true,
     vendor_available: true,
+    min_sdk_version: "34",
     defaults: [
         "kmr_common_defaults",
     ],
