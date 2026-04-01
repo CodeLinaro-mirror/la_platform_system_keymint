@@ -34,7 +34,6 @@
 
 #![allow(non_snake_case)]
 
-use crate::binder;
 use keymint::{KeyParameterValue::KeyParameterValue, Tag::Tag, TagType::TagType};
 use kmr_wire as wire;
 use kmr_wire::{keymint::DateTime, keymint::KeyParam, KeySizeInBits, RsaExponent};

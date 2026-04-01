@@ -55,6 +55,9 @@ rust_library {
         "keymint_use_latest_hal_aidl_rust",
         "kmr_hal_defaults",
     ],
+    rustlibs: [
+        "libkmr_hal_conversions",
+    ],
 }
 
 rust_library {
@@ -72,6 +75,7 @@ rust_library {
     ],
     rustlibs: [
         "android.hardware.security.keymint-V4-rust",
+        "libkmr_hal_conversions_v4",
     ],
 }
 
@@ -89,6 +93,7 @@ rust_library {
     ],
     rustlibs: [
         "android.hardware.security.keymint-V3-rust",
+        "libkmr_hal_conversions_v3",
     ],
 }
 
@@ -105,6 +110,7 @@ rust_library {
     ],
     rustlibs: [
         "android.hardware.security.keymint-V2-rust",
+        "libkmr_hal_conversions_v2",
     ],
 }
 
@@ -118,6 +124,7 @@ rust_library {
     ],
     rustlibs: [
         "android.hardware.security.keymint-V1-rust",
+        "libkmr_hal_conversions_v1",
     ],
 }
 
@@ -136,6 +143,7 @@ rust_test {
         "kmr_hal_defaults",
     ],
     rustlibs: [
+        "libkmr_hal_conversions",
         "libkmr_wire",
     ],
     test_suites: ["general-tests"],

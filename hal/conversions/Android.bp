@@ -1,0 +1,98 @@
+// Copyright 2026, The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package {
+    default_applicable_licenses: ["system_keymint_license"],
+}
+
+rust_defaults {
+    name: "kmr_hal_conversions_defaults",
+    crate_name: "kmr_hal_conversions",
+    srcs: ["src/lib.rs"],
+    vendor_available: true,
+    rustlibs: [
+        "android.hardware.security.rkp-V3-rust",
+        "android.hardware.security.secureclock-V1-rust",
+        "android.hardware.security.sharedsecret-V1-rust",
+        "libbinder_rs",
+        "libkmr_wire",
+        "liblog_rust",
+    ],
+}
+
+rust_library {
+    name: "libkmr_hal_conversions",
+    features: [
+        "hal_v2",
+        "hal_v3",
+        "hal_v4",
+        "hal_v5",
+    ],
+    defaults: [
+        "keymint_use_latest_hal_aidl_rust",
+        "kmr_hal_conversions_defaults",
+    ],
+}
+
+rust_library {
+    name: "libkmr_hal_conversions_v4",
+    features: [
+        "hal_v2",
+        "hal_v3",
+        "hal_v4",
+    ],
+    defaults: [
+        "kmr_hal_conversions_defaults",
+    ],
+    rustlibs: [
+        "android.hardware.security.keymint-V4-rust",
+    ],
+}
+
+rust_library {
+    name: "libkmr_hal_conversions_v3",
+    features: [
+        "hal_v2",
+        "hal_v3",
+    ],
+    defaults: [
+        "kmr_hal_conversions_defaults",
+    ],
+    rustlibs: [
+        "android.hardware.security.keymint-V3-rust",
+    ],
+}
+
+rust_library {
+    name: "libkmr_hal_conversions_v2",
+    features: [
+        "hal_v2",
+    ],
+    defaults: [
+        "kmr_hal_conversions_defaults",
+    ],
+    rustlibs: [
+        "android.hardware.security.keymint-V2-rust",
+    ],
+}
+
+rust_library {
+    name: "libkmr_hal_conversions_v1",
+    defaults: [
+        "kmr_hal_conversions_defaults",
+    ],
+    rustlibs: [
+        "android.hardware.security.keymint-V1-rust",
+    ],
+}

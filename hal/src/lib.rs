@@ -27,6 +27,7 @@ use core::{
     convert::TryInto,
     fmt::{self, Debug},
 };
+use kmr_hal_conversions as hal;
 use kmr_wire::{
     cbor, cbor_type_error, keymint::ErrorCode, keymint::NEXT_MESSAGE_SIGNAL_TRUE, AsCborValue,
     CborError, Code, KeyMintOperation,
@@ -43,7 +44,6 @@ use thiserror::Error;
 pub use binder;
 
 pub mod env;
-pub mod hal;
 pub mod keymint;
 pub mod rpc;
 pub mod secureclock;
