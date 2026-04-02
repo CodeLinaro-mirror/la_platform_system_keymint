@@ -295,7 +295,7 @@ where
 /// an associated TA.
 trait ChannelHalService<T: SerializedChannel> {
     /// Return the underlying channel.
-    fn channel(&self) -> MutexGuard<T>;
+    fn channel(&self) -> MutexGuard<'_, T>;
 
     /// Execute the given request, by serializing it and sending it down the internal channel.  Then
     /// read and deserialize the response.
