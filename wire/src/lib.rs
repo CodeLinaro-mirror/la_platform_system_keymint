@@ -145,19 +145,19 @@ pub fn vec_try1_with_alloc_err<T: Clone, E>(x1: T, alloc_err: fn() -> E) -> Resu
 /// Macro that mimics `vec!` but which detects allocation failure.
 #[macro_export]
 macro_rules! vec_try {
-    { $elem:expr ; $len:expr } => {
+    { $elem:expr_2021 ; $len:expr_2021 } => {
         $crate::vec_try_fill_with_alloc_err($elem, $len, || $crate::CborError::AllocationFailed)
     };
-    { $x1:expr, $x2:expr, $x3:expr, $x4:expr $(,)? } => {
+    { $x1:expr_2021, $x2:expr_2021, $x3:expr_2021, $x4:expr_2021 $(,)? } => {
         $crate::vec_try4_with_alloc_err($x1, $x2, $x3, $x4, || $crate::CborError::AllocationFailed)
     };
-    { $x1:expr, $x2:expr, $x3:expr $(,)? } => {
+    { $x1:expr_2021, $x2:expr_2021, $x3:expr_2021 $(,)? } => {
         $crate::vec_try3_with_alloc_err($x1, $x2, $x3, || $crate::CborError::AllocationFailed)
     };
-    { $x1:expr, $x2:expr $(,)? } => {
+    { $x1:expr_2021, $x2:expr_2021 $(,)? } => {
         $crate::vec_try2_with_alloc_err($x1, $x2, || $crate::CborError::AllocationFailed)
     };
-    { $x1:expr $(,)? } => {
+    { $x1:expr_2021 $(,)? } => {
         $crate::vec_try1_with_alloc_err($x1, || $crate::CborError::AllocationFailed)
     };
 }

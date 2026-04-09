@@ -65,7 +65,7 @@ pub enum SecureStorage {
 /// can be only one.  Only works for variants whose data type implements `Copy`.
 #[macro_export]
 macro_rules! get_tag_value {
-    { $params:expr, $variant:ident, $err:expr } => {
+    { $params:expr_2021, $variant:ident, $err:expr_2021 } => {
         {
             let mut result = None;
             let mut count = 0;
@@ -88,10 +88,10 @@ macro_rules! get_tag_value {
 /// may or may not be present, but multiple instances of the tag are assumed to be invalid.
 #[macro_export]
 macro_rules! get_opt_tag_value {
-    { $params:expr, $variant:ident } => {
+    { $params:expr_2021, $variant:ident } => {
         get_opt_tag_value!($params, $variant, InvalidTag)
     };
-    { $params:expr, $variant:ident, $dup_error:ident } => {
+    { $params:expr_2021, $variant:ident, $dup_error:ident } => {
         {
             let mut result = None;
             let mut count = 0;
@@ -113,7 +113,7 @@ macro_rules! get_opt_tag_value {
 /// Macro to retrieve a `bool` tag value, returning `false` if the tag is absent
 #[macro_export]
 macro_rules! get_bool_tag_value {
-    { $params:expr, $variant:ident } => {
+    { $params:expr_2021, $variant:ident } => {
         {
             let mut count = 0;
             for param in $params {
@@ -133,7 +133,7 @@ macro_rules! get_bool_tag_value {
 /// Macro to check a collection of `KeyParam`s holds a value matching the given value.
 #[macro_export]
 macro_rules! contains_tag_value {
-    { $params:expr, $variant:ident, $value:expr } => {
+    { $params:expr_2021, $variant:ident, $value:expr_2021 } => {
         {
             let mut found = false;
             for param in $params {
