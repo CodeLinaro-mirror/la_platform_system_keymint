@@ -1703,4 +1703,91 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn test_parse_user_auth_type() {
+        use der::Reader;
+
+        let tests = [
+            (
+                concat!(
+                    "bf837803", // EXPLICIT [504] len 3
+                    "0201",     // INTEGER len 1
+                    "00",       // 0 (None)
+                ),
+                0,
+            ),
+            (
+                concat!(
+                    "bf837803", // EXPLICIT [504] len 3
+                    "0201",     // INTEGER len 1
+                    "01",       // 1 (Password)
+                ),
+                1,
+            ),
+            (
+                concat!(
+                    "bf837803", // EXPLICIT [504] len 3
+                    "0201",     // INTEGER len 1
+                    "02",       // 2 (Fingerprint)
+                ),
+                2,
+            ),
+            (
+                concat!(
+                    "bf837807",   // EXPLICIT [504] len 7
+                    "0205",       // INTEGER len 5
+                    "00ffffffff", // 0xFFFFFFFF (Any)
+                ),
+                0xffffffffu32,
+            ),
+        ];
+        for (input_hex, val) in tests {
+            let input = hex::decode(input_hex).unwrap();
+            let mut reader = der::SliceReader::new(&input).unwrap();
+
+            let got_tag = decode_tag_from_bytes(&mut reader).unwrap();
+            assert_eq!(got_tag, Some(Tag::UserAuthType));
+
+            let _len = Length::decode(&mut reader).unwrap();
+            let next_tlv = reader.tlv_bytes().unwrap();
+
+            let mut key_params = Vec::new();
+            decode_value_from_bytes(Tag::UserAuthType, next_tlv, &mut key_params).unwrap();
+            let got = key_params.first().unwrap();
+            let want = KeyParam::UserAuthType(val);
+            assert_eq!(*got, want, "for input {input_hex}");
+
+            // Round-trip back to DER should give same as input data.
+            let tagged_val = ExplicitTaggedValue::new(Tag::UserAuthType, val as i64);
+            let got_data = tagged_val.to_der().unwrap();
+            assert_eq!(hex::encode(got_data), input_hex);
+        }
+    }
+
+    #[test]
+    fn test_parse_user_auth_type_failure() {
+        use der::Reader;
+
+        let input_hex = concat!(
+            "bf837803", // EXPLICIT [504] len 3
+            "0201",     // INTEGER len 1
+            "ff",       // -1
+        );
+        let input = hex::decode(input_hex).unwrap();
+        let mut reader = der::SliceReader::new(&input).unwrap();
+
+        let got_tag = decode_tag_from_bytes(&mut reader).unwrap();
+        assert_eq!(got_tag, Some(Tag::UserAuthType));
+
+        let _len = Length::decode(&mut reader).unwrap();
+        let next_tlv = reader.tlv_bytes().unwrap();
+
+        let mut key_params = Vec::new();
+        let result = decode_value_from_bytes(Tag::UserAuthType, next_tlv, &mut key_params);
+
+        // A negative value for the value fails to parse.  (This might happen if an Any(0xFFFFFFFF)
+        // value were incorrectly encoded as -1 on a 32-bit platform).
+        assert!(result.is_err());
+    }
 }
