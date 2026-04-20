@@ -729,7 +729,7 @@ impl<'a> der::DecodeValue<'a> for AuthorizationList<'a> {
 // There are three different variants for the INTEGER type.
 
 macro_rules! key_params_from_asn1_set_of_integer {
-    {$variant:ident, $tlv_bytes:expr, $key_params:expr} => {
+    {$variant:ident, $tlv_bytes:expr_2021, $key_params:expr_2021} => {
         let vals = SetOfVec::<i32>::from_der($tlv_bytes)?;
         for val in vals.into_vec() {
             $key_params.try_push(KeyParam::$variant(val.try_into().map_err(
@@ -739,7 +739,7 @@ macro_rules! key_params_from_asn1_set_of_integer {
 }
 
 macro_rules! key_param_from_asn1_integer {
-    {$variant:ident, $int_type:ident, $tlv_bytes:expr, $key_params:expr} => {
+    {$variant:ident, $int_type:ident, $tlv_bytes:expr_2021, $key_params:expr_2021} => {
         let val = $int_type::from_der($tlv_bytes)?;
         $key_params.try_push(KeyParam::$variant(val.try_into().map_err(
                 |_e| der::ErrorKind::Value {tag: der::Tag::Integer})?)).map_err(der_alloc_err)?;
@@ -747,7 +747,7 @@ macro_rules! key_param_from_asn1_integer {
 }
 
 macro_rules! key_param_from_asn1_integer_newtype {
-    {$variant:ident, $int_type:ident, $newtype:ident, $tlv_bytes:expr, $key_params:expr} => {
+    {$variant:ident, $int_type:ident, $newtype:ident, $tlv_bytes:expr_2021, $key_params:expr_2021} => {
         let val = $int_type::from_der($tlv_bytes)?;
         $key_params.try_push(KeyParam::$variant($newtype(val.try_into().map_err(
                 |_e| der::ErrorKind::Value {tag: der::Tag::Integer})?))).map_err(der_alloc_err)?;
@@ -755,14 +755,14 @@ macro_rules! key_param_from_asn1_integer_newtype {
 }
 
 macro_rules! key_param_from_asn1_null {
-    {$variant:ident, $tlv_bytes:expr, $key_params:expr} => {
+    {$variant:ident, $tlv_bytes:expr_2021, $key_params:expr_2021} => {
         Null::from_der($tlv_bytes)?;
         $key_params.try_push(KeyParam::$variant).map_err(der_alloc_err)?;
     };
 }
 
 macro_rules! key_param_from_asn1_integer_datetime {
-    {$variant:ident, $tlv_bytes:expr, $key_params:expr} => {
+    {$variant:ident, $tlv_bytes:expr_2021, $key_params:expr_2021} => {
         let val = i64::from_der($tlv_bytes)?;
         $key_params
             .try_push(KeyParam::$variant(DateTime{ms_since_epoch: val}))
@@ -771,7 +771,7 @@ macro_rules! key_param_from_asn1_integer_datetime {
 }
 
 macro_rules! key_param_from_asn1_octet_string {
-    {$variant:ident, $tlv_bytes:expr, $key_params:expr} => {
+    {$variant:ident, $tlv_bytes:expr_2021, $key_params:expr_2021} => {
         let val = OctetStringRef::from_der($tlv_bytes)?;
         $key_params.try_push(KeyParam::$variant(try_to_vec(val.as_bytes())
                                                 .map_err(der_alloc_err)?)).map_err(der_alloc_err)?;
@@ -995,7 +995,7 @@ fn decode_tag_from_bytes<'a, R: der::Reader<'a>>(
 // together with an extra variant that deals with OCTET STRING values that must match
 // a provisioned attestation ID value.
 macro_rules! asn1_set_of_integer {
-    { $params:expr, $variant:ident } => {
+    { $params:expr_2021, $variant:ident } => {
         {
             let mut results = Vec::new();
             for param in $params.as_ref() {
@@ -1026,7 +1026,7 @@ macro_rules! asn1_set_of_integer {
     }
 }
 macro_rules! asn1_integer {
-    { $params:expr, $variant:ident } => {
+    { $params:expr_2021, $variant:ident } => {
         if let Some(val) = get_opt_tag_value!($params.as_ref(), $variant).map_err(|_e| {
             log::warn!("failed to get {} value for ext", stringify!($variant));
             der::Error::new(der::ErrorKind::Failed, der::Length::ZERO)
@@ -1038,7 +1038,7 @@ macro_rules! asn1_integer {
     }
 }
 macro_rules! asn1_integer_newtype {
-    { $params:expr, $variant:ident } => {
+    { $params:expr_2021, $variant:ident } => {
         if let Some(val) = get_opt_tag_value!($params.as_ref(), $variant).map_err(|_e| {
             log::warn!("failed to get {} value for ext", stringify!($variant));
             der::Error::new(der::ErrorKind::Failed, der::Length::ZERO)
@@ -1050,7 +1050,7 @@ macro_rules! asn1_integer_newtype {
     }
 }
 macro_rules! asn1_integer_datetime {
-    { $params:expr, $variant:ident } => {
+    { $params:expr_2021, $variant:ident } => {
         if let Some(val) = get_opt_tag_value!($params.as_ref(), $variant).map_err(|_e| {
             log::warn!("failed to get {} value for ext", stringify!($variant));
             der::Error::new(der::ErrorKind::Failed, der::Length::ZERO)
@@ -1062,7 +1062,7 @@ macro_rules! asn1_integer_datetime {
     }
 }
 macro_rules! asn1_null {
-    { $params:expr, $variant:ident } => {
+    { $params:expr_2021, $variant:ident } => {
         if get_bool_tag_value!($params.as_ref(), $variant).map_err(|_e| {
             log::warn!("failed to get {} value for ext", stringify!($variant));
             der::Error::new(der::ErrorKind::Failed, der::Length::ZERO)

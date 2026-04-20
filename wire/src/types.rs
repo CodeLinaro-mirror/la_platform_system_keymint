@@ -461,7 +461,7 @@ macro_rules! declare_req_rsp_enums {
     {
         $cenum:ident => ($reqenum:ident, $rspenum:ident)
         {
-            $( $cname:ident = $cvalue:expr => ($reqtyp:ty, $rsptyp:ty) , )*
+            $( $cname:ident = $cvalue:expr_2021 => ($reqtyp:ty, $rsptyp:ty) , )*
         }
     } => {
         declare_req_rsp_enums! { $cenum => ($reqenum, $rspenum)
@@ -473,9 +473,9 @@ macro_rules! declare_req_rsp_enums {
         } }
     };
     {
-        $cenum:ident => ($reqenum:ident, $rspenum:ident) ( $cddlfmt:expr )
+        $cenum:ident => ($reqenum:ident, $rspenum:ident) ( $cddlfmt:expr_2021 )
         {
-            $( $cname:ident = $cvalue:expr => ($reqtyp:ty, $rsptyp:ty) , )*
+            $( $cname:ident = $cvalue:expr_2021 => ($reqtyp:ty, $rsptyp:ty) , )*
         }
     } => {
 

@@ -162,7 +162,7 @@ pub enum KeyMaterial {
 /// Macro that extracts the explicit key from an [`OpaqueOr`] wrapper.
 #[macro_export]
 macro_rules! explicit {
-    { $key:expr } => {
+    { $key:expr_2021 } => {
         if let $crate::crypto::OpaqueOr::Explicit(k) = $key {
             Ok(k)
         } else {

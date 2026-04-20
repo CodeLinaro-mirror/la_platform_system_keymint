@@ -491,7 +491,7 @@ impl Fromm<&rkp::MacedPublicKey::MacedPublicKey> for wire::rpc::MacedPublicKey {
 
 macro_rules! value_of {
     {
-        $val:expr, $variant:ident
+        $val:expr_2021, $variant:ident
     } => {
         if let keymint::KeyParameterValue::KeyParameterValue::$variant(v) = $val.value {
             Ok(v)
@@ -504,7 +504,7 @@ macro_rules! value_of {
 
 macro_rules! check_bool {
     {
-        $val:expr
+        $val:expr_2021
     } => {
         if let keymint::KeyParameterValue::KeyParameterValue::BoolValue(true) = $val.value {
             Ok(())
@@ -516,7 +516,7 @@ macro_rules! check_bool {
 
 macro_rules! clone_blob {
     {
-        $val:expr
+        $val:expr_2021
     } => {
         if let keymint::KeyParameterValue::KeyParameterValue::Blob(b) = &$val.value {
             Ok(b.clone())

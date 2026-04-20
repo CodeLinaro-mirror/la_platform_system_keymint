@@ -106,7 +106,7 @@ fn map_openssl_err(_err: &openssl::error::Error) -> ErrorCode {
 /// ```
 #[macro_export]
 macro_rules! ossl {
-    { $e:expr } => {
+    { $e:expr_2021 } => {
         $e.map_err(openssl_err!(concat!("failed to perform: ", stringify!($e))))
     }
 }

@@ -93,7 +93,7 @@ impl Error {
 /// Macro to build an [`Error`] instance with location information.
 #[macro_export]
 macro_rules! km_err_new {
-    { $kind:expr} => {
+    { $kind:expr_2021} => {
         $crate::Error::new_at($crate::ErrorLocation { file: file!(), line: line!() }, $kind)
     }
 }
@@ -114,7 +114,7 @@ macro_rules! km_err {
 /// `km_verr!(rc, "some {} format", arg)`.
 #[macro_export]
 macro_rules! km_verr {
-    { $error_code:expr, $($arg:tt)+ } => {
+    { $error_code:expr_2021, $($arg:tt)+ } => {
        $crate::km_err_new!($crate::ErrorKind::Hal(
             $error_code,
             $crate::format_cow(format_args!($($arg)+)),
@@ -127,7 +127,7 @@ macro_rules! km_verr {
 /// dealing with an allocation failure).
 #[macro_export]
 macro_rules! alloc_err {
-    { $len:expr } => {
+    { $len:expr_2021 } => {
         $crate::km_err_new!($crate::ErrorKind::Alloc(stringify!($len)))
     }
 }
@@ -135,7 +135,7 @@ macro_rules! alloc_err {
 /// Macro to build an [`ErrorKind::Der`] error from a [`der::Error`].
 #[macro_export]
 macro_rules! der_err {
-    { $err:expr, $($arg:tt)+ } => {
+    { $err:expr_2021, $($arg:tt)+ } => {
         {
             log::warn!("{}: {:?} at {:?}", format_args!($($arg)+), $err, $err.position());
             $crate::Error::from($crate::ErrorKind::Der($err.kind()))
@@ -158,7 +158,7 @@ macro_rules! rpc_err {
 /// Macro to allocate a `Vec<T>` with the given length reserved, detecting allocation failure.
 #[macro_export]
 macro_rules! vec_try_with_capacity {
-    { $len:expr} => {
+    { $len:expr_2021} => {
         {
             let mut v = alloc::vec::Vec::new();
             match v.try_reserve($len) {
@@ -172,19 +172,19 @@ macro_rules! vec_try_with_capacity {
 /// Macro that mimics `vec!` but which detects allocation failure.
 #[macro_export]
 macro_rules! vec_try {
-    { $elem:expr ; $len:expr } => {
+    { $elem:expr_2021 ; $len:expr_2021 } => {
         kmr_wire::vec_try_fill_with_alloc_err($elem, $len, || $crate::alloc_err!($len))
     };
-    { $x1:expr, $x2:expr, $x3:expr, $x4:expr $(,)? } => {
+    { $x1:expr_2021, $x2:expr_2021, $x3:expr_2021, $x4:expr_2021 $(,)? } => {
         kmr_wire::vec_try4_with_alloc_err($x1, $x2, $x3, $x4, || $crate::alloc_err!(4))
     };
-    { $x1:expr, $x2:expr, $x3:expr $(,)? } => {
+    { $x1:expr_2021, $x2:expr_2021, $x3:expr_2021 $(,)? } => {
         kmr_wire::vec_try3_with_alloc_err($x1, $x2, $x3, || $crate::alloc_err!(3))
     };
-    { $x1:expr, $x2:expr $(,)? } => {
+    { $x1:expr_2021, $x2:expr_2021 $(,)? } => {
         kmr_wire::vec_try2_with_alloc_err($x1, $x2, || $crate::alloc_err!(2))
     };
-    { $x1:expr $(,)? } => {
+    { $x1:expr_2021 $(,)? } => {
         kmr_wire::vec_try1_with_alloc_err($x1, || $crate::alloc_err!(1))
     };
 }
@@ -279,7 +279,7 @@ impl From<cbor::value::Error> for Error {
 /// Check for an expected error.
 #[macro_export]
 macro_rules! expect_err {
-    ($result:expr, $err_msg:expr) => {
+    ($result:expr_2021, $err_msg:expr_2021) => {
         assert!(
             $result.is_err(),
             "Expected error containing '{}', got success {:?}",
