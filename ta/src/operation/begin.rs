@@ -37,7 +37,8 @@ use kmr_wire::{
 use log::{info, warn};
 
 impl crate::KeyMintTa {
-    pub(crate) fn begin_operation(
+    /// Begins a cryptographic operation using the specified key.
+    pub fn begin_operation(
         &mut self,
         purpose: KeyPurpose,
         key_blob: &[u8],

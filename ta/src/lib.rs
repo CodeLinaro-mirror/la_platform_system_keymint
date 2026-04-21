@@ -49,7 +49,7 @@ mod cert;
 mod clock;
 pub mod device;
 pub mod keys;
-mod operation;
+pub mod operation;
 pub mod rkp;
 mod secret;
 
@@ -1042,7 +1042,8 @@ impl KeyMintTa {
         }
     }
 
-    fn add_rng_entropy(&mut self, data: &[u8]) -> Result<(), Error> {
+    /// Adds entropy to the RNG used by KeyMint.
+    pub fn add_rng_entropy(&mut self, data: &[u8]) -> Result<(), Error> {
         if data.len() > 2048 {
             return Err(km_err!(InvalidInputLength, "entropy size {} too large", data.len()));
         };
@@ -1050,13 +1051,17 @@ impl KeyMintTa {
         Ok(())
     }
 
-    fn early_boot_ended(&mut self) -> Result<(), Error> {
+    /// Called by client to notify the IKeyMintDevice that the device has left the early boot state,
+    /// and that keys with the EARLY_BOOT_ONLY tag may no longer be used.
+    pub fn early_boot_ended(&mut self) -> Result<(), Error> {
         info!("early boot ended");
         self.in_early_boot = false;
         Ok(())
     }
 
-    fn get_hardware_info(&self) -> Result<KeyMintHardwareInfo, Error> {
+    /// Retrieves information containaining the underlying IKeyMintDevice hardware, such as version
+    /// number, security level, keyMint name and author name.
+    pub fn get_hardware_info(&self) -> Result<KeyMintHardwareInfo, Error> {
         Ok(KeyMintHardwareInfo {
             version_number: self.hw_info.version_number,
             security_level: self.hw_info.security_level,
@@ -1066,7 +1071,8 @@ impl KeyMintTa {
         })
     }
 
-    fn delete_key(&mut self, keyblob: &[u8]) -> Result<(), Error> {
+    /// Deletes the key, or key pair, associated with the key blob.
+    pub fn delete_key(&mut self, keyblob: &[u8]) -> Result<(), Error> {
         // Parse the keyblob. It cannot be decrypted, because hidden parameters are not available
         // (there is no `params` for them to arrive in).
         if let Ok(keyblob::EncryptedKeyBlob::V1(encrypted_keyblob)) =
@@ -1095,7 +1101,8 @@ impl KeyMintTa {
         Ok(())
     }
 
-    fn delete_all_keys(&mut self) -> Result<(), Error> {
+    /// Deletes all keys in the hardware keystore.
+    pub fn delete_all_keys(&mut self) -> Result<(), Error> {
         if let Some(sdd_mgr) = &mut self.dev.sdd_mgr {
             error!("secure deleting all keys -- device likely to need factory reset!");
             sdd_mgr.delete_all();
@@ -1119,7 +1126,9 @@ impl KeyMintTa {
         }
     }
 
-    fn get_root_of_trust_challenge(&mut self) -> Result<[u8; 16], Error> {
+    /// Returns a 16-byte random challenge nonce, used to prove freshness when exchanging root of
+    /// trust data.
+    pub fn get_root_of_trust_challenge(&mut self) -> Result<[u8; 16], Error> {
         if !self.is_strongbox() {
             return Err(km_err!(Unimplemented, "root-of-trust challenge only for StrongBox"));
         }
@@ -1127,7 +1136,8 @@ impl KeyMintTa {
         Ok(self.rot_challenge)
     }
 
-    fn get_root_of_trust(&mut self, challenge: &[u8]) -> Result<Vec<u8>, Error> {
+    /// Returns the TEE KeyMint Root of Trust data.
+    pub fn get_root_of_trust(&mut self, challenge: &[u8]) -> Result<Vec<u8>, Error> {
         if self.is_strongbox() {
             return Err(km_err!(Unimplemented, "root-of-trust retrieval not for StrongBox"));
         }
@@ -1147,7 +1157,8 @@ impl KeyMintTa {
             .map_err(|_e| km_err!(EncodingError, "Failed to CBOR-encode RootOfTrust"))
     }
 
-    fn send_root_of_trust(&mut self, root_of_trust: &[u8]) -> Result<(), Error> {
+    /// Delivers the TEE KeyMint Root of Trust data to StrongBox KeyMint.
+    pub fn send_root_of_trust(&mut self, root_of_trust: &[u8]) -> Result<(), Error> {
         if !self.is_strongbox() {
             return Err(km_err!(Unimplemented, "root-of-trust delivery only for StrongBox"));
         }
@@ -1177,7 +1188,8 @@ impl KeyMintTa {
         Ok(())
     }
 
-    fn set_additional_attestation_info(&mut self, info: Vec<KeyParam>) -> Result<(), Error> {
+    /// Called by Android to deliver additional attestation information to the IKeyMintDevice.
+    pub fn set_additional_attestation_info(&mut self, info: Vec<KeyParam>) -> Result<(), Error> {
         for param in info {
             let tag = param.tag();
             if !ALLOWED_ADDITIONAL_ATTESTATION_TAGS.contains(&tag) {
@@ -1215,7 +1227,8 @@ impl KeyMintTa {
         Ok(())
     }
 
-    fn convert_storage_key_to_ephemeral(&self, keyblob: &[u8]) -> Result<Vec<u8>, Error> {
+    /// Called by the client to get a wrapped per-boot ephemeral key from a wrapped storage key.
+    pub fn convert_storage_key_to_ephemeral(&self, keyblob: &[u8]) -> Result<Vec<u8>, Error> {
         if let Some(sk_wrapper) = &self.dev.sk_wrapper {
             // Parse and decrypt the keyblob. Note that there is no way to provide extra hidden
             // params on the API.
@@ -1235,7 +1248,8 @@ impl KeyMintTa {
         }
     }
 
-    fn get_key_characteristics(
+    /// Returns KeyMint-enforced parameters associated with the provided key.
+    pub fn get_key_characteristics(
         &self,
         key_blob: &[u8],
         app_id: Vec<u8>,

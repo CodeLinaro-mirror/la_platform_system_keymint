@@ -104,7 +104,7 @@ impl Operation {
 
 /// Newtype for operation handles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct OpHandle(pub i64);
+pub struct OpHandle(pub i64);
 
 /// Authentication requirements associated with an operation.
 pub(crate) struct AuthInfo {
@@ -159,7 +159,9 @@ impl AuthInfo {
 }
 
 impl crate::KeyMintTa {
-    pub(crate) fn op_update_aad(
+    /// Provides additional authentication data (AAD) to a cryptographic operation begun with
+    /// begin(), provided in the input argument.
+    pub fn op_update_aad(
         &mut self,
         op_handle: OpHandle,
         data: &[u8],
@@ -177,7 +179,9 @@ impl crate::KeyMintTa {
         })
     }
 
-    pub(crate) fn op_update(
+    /// Provides data to, and possibly receives output from, an ongoing cryptographic operation
+    /// begun with begin().
+    pub fn op_update(
         &mut self,
         op_handle: OpHandle,
         data: &[u8],
@@ -245,7 +249,8 @@ impl crate::KeyMintTa {
         })
     }
 
-    pub(crate) fn op_finish(
+    /// Finalizes a cryptographic operation begun with begin() and invalidates the operation.
+    pub fn op_finish(
         &mut self,
         op_handle: OpHandle,
         data: Option<&[u8]>,
@@ -374,7 +379,9 @@ impl crate::KeyMintTa {
         result
     }
 
-    pub(crate) fn op_abort(&mut self, op_handle: OpHandle) -> Result<(), Error> {
+    /// Aborts a cryptographic operation begun with IKeyMintDevice::begin(), freeing all internal
+    /// resources.
+    pub fn op_abort(&mut self, op_handle: OpHandle) -> Result<(), Error> {
         if self.presence_required_op == Some(op_handle) {
             self.presence_required_op = None;
         }

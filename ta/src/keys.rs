@@ -91,8 +91,10 @@ pub struct KeyDescription<'a> {
 
 /// Indication of whether key import has a secure wrapper.
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum KeyImport {
+pub enum KeyImport {
+    /// Imported via secure wrapper.
     Wrapped,
+    /// Imported as raw material.
     NonWrapped,
 }
 
@@ -269,7 +271,9 @@ impl crate::KeyMintTa {
         try_to_vec(&tag[..16])
     }
 
-    pub(crate) fn generate_key(
+    /// Generates a new cryptographic key, specifying associated parameters, which must be
+    /// cryptographically bound to the key.
+    pub fn generate_key(
         &mut self,
         params: &[KeyParam],
         attestation_key: Option<AttestationKey>,
@@ -323,7 +327,8 @@ impl crate::KeyMintTa {
         Ok((key_material, chars))
     }
 
-    pub(crate) fn import_key(
+    /// Imports key material into an IKeyMintDevice.
+    pub fn import_key(
         &mut self,
         params: &[KeyParam],
         key_format: KeyFormat,
@@ -528,7 +533,9 @@ impl crate::KeyMintTa {
         })
     }
 
-    pub(crate) fn import_wrapped_key(
+    /// Securely imports a key, or key pair, returning a key blob and a description of the imported
+    /// key.
+    pub fn import_wrapped_key(
         &mut self,
         wrapped_key_data: &[u8],
         wrapping_key_blob: &[u8],
@@ -701,7 +708,8 @@ impl crate::KeyMintTa {
         )
     }
 
-    pub(crate) fn upgrade_key(
+    /// Upgrades an old key blob.
+    pub fn upgrade_key(
         &mut self,
         keyblob_to_upgrade: &[u8],
         upgrade_params: Vec<KeyParam>,
