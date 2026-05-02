@@ -79,13 +79,13 @@ pub enum KeyMintHalVersion {
 /// Version code for current KeyMint.
 pub const KEYMINT_CURRENT_VERSION: KeyMintHalVersion = KeyMintHalVersion::V5;
 
-/// Maximum number of parallel operations supported when running as TEE.
-const MAX_TEE_OPERATIONS: usize = 16;
+/// Default max number of parallel operations supported when running as TEE.
+const DEFAULT_MAX_TEE_OPERATIONS: usize = 16;
 
-/// Maximum number of parallel operations supported when running as StrongBox.
-const MAX_STRONGBOX_OPERATIONS: usize = 4;
+/// Default max number of parallel operations supported when running as StrongBox.
+const DEFAULT_MAX_STRONGBOX_OPERATIONS: usize = 4;
 
-/// Maximum number of keys whose use count can be tracked.
+/// Max number of keys whose use count can be tracked.
 const MAX_USE_COUNTED_KEYS: usize = 32;
 
 /// Tags allowed in `KeyMintTa::additional_attestation_info`.
@@ -315,6 +315,16 @@ struct KeyBlobDecryptionResult {
     kek_context_is_outdated: bool,
 }
 
+/// Configuration for the KeyMint TA.
+#[non_exhaustive]
+#[derive(Default)]
+pub struct Config {
+    /// Maximum number of parallel operations supported.
+    pub max_operations: Option<usize>,
+    /// Allowed AIDL versions.
+    pub allowed_aidl_versions: Vec<KeyMintHalVersion>,
+}
+
 impl KeyMintTa {
     /// Create a new [`KeyMintTa`] instance.
     pub fn new(
@@ -323,22 +333,24 @@ impl KeyMintTa {
         imp: crypto::Implementation,
         dev: device::Implementation,
     ) -> Self {
-        Self::new_allowing_versions(hw_info, rpc_info, imp, dev, Vec::new())
+        Self::new_with_config(hw_info, rpc_info, imp, dev, Config::default())
     }
 
-    /// Create a new [`KeyMintTa`] instance that allows the HAL service to set particular versions.
-    pub fn new_allowing_versions(
+    /// Create a new [`KeyMintTa`] instance with the given configuration.
+    pub fn new_with_config(
         hw_info: HardwareInfo,
         rpc_info: RpcInfo,
         imp: crypto::Implementation,
         dev: device::Implementation,
-        allowed_aidl_versions: Vec<KeyMintHalVersion>,
+        config: Config,
     ) -> Self {
-        let max_operations = if hw_info.security_level == SecurityLevel::Strongbox {
-            MAX_STRONGBOX_OPERATIONS
-        } else {
-            MAX_TEE_OPERATIONS
-        };
+        let max_operations = config.max_operations.unwrap_or_else(|| {
+            if hw_info.security_level == SecurityLevel::Strongbox {
+                DEFAULT_MAX_STRONGBOX_OPERATIONS
+            } else {
+                DEFAULT_MAX_TEE_OPERATIONS
+            }
+        });
         Self {
             imp,
             dev,
@@ -353,7 +365,7 @@ impl KeyMintTa {
             hw_info,
             rpc_info,
             aidl_version: KEYMINT_CURRENT_VERSION,
-            allowed_aidl_versions: allowed_aidl_versions.into(),
+            allowed_aidl_versions: config.allowed_aidl_versions.into(),
             boot_info: None,
             rot_data: None,
             hal_info: None,
