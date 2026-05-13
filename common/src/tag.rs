@@ -357,10 +357,8 @@ fn extract_key_characteristics(
         match param {
             // ML-DSA keys should not have key size parameter since it's not
             // used and should not appear as a key authorization.
-            KeyParam::KeySize(_) => {
-                if algorithm == Algorithm::MlDsa {
-                    continue;
-                }
+            KeyParam::KeySize(_) if algorithm == Algorithm::MlDsa => {
+                continue;
             }
             // UsageCountLimit is peculiar. If its value is > 1, it should be
             // Keystore-enforced. If its value is = 1, then it is
