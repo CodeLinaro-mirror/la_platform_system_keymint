@@ -49,6 +49,7 @@ rust_test {
     crate_name: "kmr_ta_test",
     srcs: ["src/lib.rs"],
     edition: "2021",
+    host_supported: true,
     rustlibs: [
         "libciborium",
         "libciborium_io",
