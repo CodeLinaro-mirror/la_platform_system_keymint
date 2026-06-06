@@ -54,6 +54,9 @@
 //! - Other TAs (e.g. Gatekeeper, ConfirmationUI) running in the secure environment.
 //! - Provisioning tools.
 
+// TODO(b/468831165): remove when rust-lang #147648 is fixed
+#![allow(unused_assignments)]
+
 use crate::{
     keymint::{Algorithm, ErrorCode, VerifiedBootState},
     try_from_n,
@@ -571,7 +574,7 @@ macro_rules! declare_req_rsp_enums {
     {
         $cenum:ident => ($reqenum:ident, $rspenum:ident)
         {
-            $( $cname:ident = $cvalue:expr => ($reqtyp:ty, $rsptyp:ty) , )*
+            $( $cname:ident = $cvalue:expr_2021 => ($reqtyp:ty, $rsptyp:ty) , )*
         }
     } => {
         #[derive(Copy, Clone, Debug, PartialOrd, Ord, PartialEq, Eq, Hash, N)]

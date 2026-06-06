@@ -44,7 +44,7 @@ impl<T: SerializedChannel + 'static> Device<T> {
 }
 
 impl<T: SerializedChannel> ChannelHalService<T> for Device<T> {
-    fn channel(&self) -> MutexGuard<T> {
+    fn channel(&self) -> MutexGuard<'_, T> {
         self.channel.lock().unwrap()
     }
 }

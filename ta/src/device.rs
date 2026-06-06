@@ -101,6 +101,16 @@ pub trait RetrieveKeyMaterial {
     fn timestamp_token_mac_input(&self, token: &TimeStampToken) -> Result<Vec<u8>, Error> {
         crate::clock::timestamp_token_mac_input(token)
     }
+
+    /// Checks if a KEK context is outdated.
+    ///
+    /// This method inspects the provided `kek_context` to determine if the security
+    /// material it represents (e.g., a DICE policy) is older than the device's current
+    /// security state. If so, this method should return `true`, signaling that the key
+    /// needs to be re-wrapped with a new Key Encryption Key (KEK).
+    fn kek_context_is_outdated(&self, _kek_context: &[u8]) -> Result<bool, Error> {
+        Ok(false)
+    }
 }
 
 /// Device HMAC calculation.
@@ -164,8 +174,16 @@ pub trait RetrieveCertSigningInfo {
 /// Retrieval of attestation ID information.  This information will not change (so the caller can
 /// cache this information after first invocation).
 pub trait RetrieveAttestationIds {
-    /// Return the attestation IDs associated with the device, if available.
+    /// Return the attestation IDs associated with the device, if ID attestation is supported.
+    /// This method must return IDs, so should only be implemented if pre-provisioned IDs are
+    /// always available.
     fn get(&self) -> Result<crate::AttestationIdInfo, Error>;
+
+    /// Return the attestation IDs associated with the device, if available.  If ID attestation is
+    /// supported, but ID values are not available yet, return `Ok(None)`.
+    fn get_ids(&self) -> Result<Option<crate::AttestationIdInfo>, Error> {
+        self.get().map(Some)
+    }
 
     /// Destroy all attestation IDs associated with the device.
     fn destroy_all(&mut self) -> Result<(), Error>;
@@ -187,6 +205,10 @@ pub trait BootloaderStatus {
 pub trait RetrieveRpcArtifacts {
     /// Retrieve secret bytes (of the given output length) derived from a hardware backed key.
     /// For a given context, the output is deterministic.
+    ///
+    /// This method is used by the default implementation of `compute_hmac_sha256`. It is not
+    /// needed if `compute_hmac_sha256` is provided with a non-default implementation that
+    /// uses its own key.
     fn derive_bytes_from_hbk(
         &self,
         hkdf: &dyn crypto::Hkdf,
@@ -194,13 +216,15 @@ pub trait RetrieveRpcArtifacts {
         output_len: usize,
     ) -> Result<Vec<u8>, Error>;
 
-    /// Compute HMAC_SHA256 over the given input using a key derived from hardware.
+    /// Compute HMAC_SHA256 over the given `input`, using a key that persists at least until reboot.
     fn compute_hmac_sha256(
         &self,
         hmac: &dyn crypto::Hmac,
         hkdf: &dyn crypto::Hkdf,
         input: &[u8],
     ) -> Result<Vec<u8>, Error> {
+        // Default implementation uses a key derived from hardware (which
+        // therefore persists even beyond reboot).
         let secret = self.derive_bytes_from_hbk(hkdf, RPC_HMAC_KEY_CONTEXT, RPC_HMAC_KEY_LEN)?;
         crypto::hmac_sha256(hmac, &secret, input)
     }

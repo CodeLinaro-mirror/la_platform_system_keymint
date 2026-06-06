@@ -156,7 +156,7 @@ fn to_val_struct(data: &Data) -> TokenStream {
 /// type.
 fn from_val_struct(data: &Data) -> TokenStream {
     match data {
-        Data::Struct(ref data) => {
+        Data::Struct(data) => {
             match data.fields {
                 Fields::Named(ref fields) => {
                     // Expands to an expression like
@@ -521,7 +521,7 @@ fn derive_legacy_serialize_internal(input: &DeriveInput) -> proc_macro::TokenStr
 
 fn deserialize_struct(data: &Data) -> TokenStream {
     match data {
-        Data::Struct(ref data) => {
+        Data::Struct(data) => {
             match data.fields {
                 Fields::Named(ref fields) => {
                     // Expands to an expression like
@@ -566,7 +566,7 @@ fn deserialize_struct(data: &Data) -> TokenStream {
 
 fn serialize_struct(data: &Data) -> TokenStream {
     match data {
-        Data::Struct(ref data) => {
+        Data::Struct(data) => {
             match data.fields {
                 Fields::Named(ref fields) => {
                     // Expands to an expression like

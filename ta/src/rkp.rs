@@ -26,7 +26,7 @@ use kmr_common::crypto::{
     ec::{CoseKeyPurpose, RKP_TEST_KEY_CBOR_MARKER},
     hmac_sha256, KeyMaterial,
 };
-use kmr_common::{keyblob, km_err, rpc_err, try_to_vec, Error, FallibleAllocExt};
+use kmr_common::{keyblob, km_err, rpc_err, try_to_vec, Error, ErrorKind, FallibleAllocExt};
 use kmr_wire::{
     cbor,
     keymint::{
@@ -104,11 +104,7 @@ impl KeyMintTa {
             SecurityLevel::TrustedEnvironment => "tee",
             SecurityLevel::Strongbox => "strongbox",
             l => {
-                return Err(km_err!(
-                    HardwareTypeUnavailable,
-                    "security level {:?} not supported",
-                    l
-                ))
+                return Err(km_err!(HardwareTypeUnavailable, "security level {l:?} not supported"))
             }
         };
 
@@ -140,7 +136,11 @@ impl KeyMintTa {
         Ok(info)
     }
 
-    pub(crate) fn get_rpc_hardware_info(&self) -> Result<HardwareInfo, Error> {
+    /// Retrieves the hardware information for the Remote Key Provisioning component.
+    ///
+    /// This information is used to populate the RpcHardwareInfo structure returned by
+    /// the IRemotelyProvisionedComponent.getHardwareInfo() AIDL method.
+    pub fn get_rpc_hardware_info(&self) -> Result<HardwareInfo, Error> {
         match &self.rpc_info {
             RpcInfo::V2(rpc_info_v2) => Ok(HardwareInfo {
                 version_number: IRPC_V2,
@@ -159,7 +159,11 @@ impl KeyMintTa {
         }
     }
 
-    pub(crate) fn generate_ecdsa_p256_keypair(
+    /// Generates an ECDSA P-256 key pair for remote provisioning.
+    ///
+    /// The public key is returned in a COSE_Key structure, MACed with the
+    /// device's RKP MAC key. The private key is stored securely and a handle is returned.
+    pub fn generate_ecdsa_p256_keypair(
         &mut self,
         test_mode: rpc::TestMode,
     ) -> Result<(MacedPublicKey, Vec<u8>), Error> {
@@ -218,7 +222,11 @@ impl KeyMintTa {
         Err(km_err!(Unimplemented, "GenerateCertificateRequest is only required for RKP before v3"))
     }
 
-    pub(crate) fn generate_cert_req_v2(
+    /// Generates a v2 Certificate Signing Request (CSR) for the given keys.
+    ///
+    /// This method constructs the CBOR structure for the CSR, including device information,
+    /// DICE chain artifacts, and signs the request.
+    pub fn generate_cert_req_v2(
         &self,
         keys_to_sign: Vec<MacedPublicKey>,
         challenge: &[u8],
@@ -232,9 +240,8 @@ impl KeyMintTa {
         if challenge.len() > MAX_CHALLENGE_SIZE_V2 {
             return Err(km_err!(
                 InvalidArgument,
-                "Challenge is too big. Actual: {:?}. Maximum: {:?}.",
+                "Challenge is too big. Actual: {:?}. Maximum: {MAX_CHALLENGE_SIZE_V2:?}.",
                 challenge.len(),
-                MAX_CHALLENGE_SIZE_V2
             ));
         }
         // Validate mac and extract the public keys to sign from the MacedPublicKeys
@@ -263,15 +270,19 @@ impl KeyMintTa {
                 return Err(rpc_err!(Failed, "no payload found in a MacedPublicKey"));
             }
 
-            cose_mac0.verify_tag(&[], |expected_tag, data| -> Result<(), Error> {
-                let computed_tag =
-                    self.dev.rpc.compute_hmac_sha256(&*self.imp.hmac, &*self.imp.hkdf, data)?;
-                if self.imp.compare.eq(expected_tag, &computed_tag) {
-                    Ok(())
-                } else {
-                    Err(rpc_err!(InvalidMac, "invalid tag found in a MacedPublicKey"))
-                }
-            })?;
+            cose_mac0.verify_payload_tag(
+                &[],
+                || rpc_err!(Failed, "no payload found in a MacedPublicKey"),
+                |expected_tag, data| -> Result<(), Error> {
+                    let computed_tag =
+                        self.dev.rpc.compute_hmac_sha256(&*self.imp.hmac, &*self.imp.hkdf, data)?;
+                    if self.imp.compare.eq(expected_tag, &computed_tag) {
+                        Ok(())
+                    } else {
+                        Err(rpc_err!(InvalidMac, "invalid tag found in a MacedPublicKey"))
+                    }
+                },
+            )?;
         }
         // Construct the `CsrPayload`
         let rpc_device_info = self.rpc_device_info_cbor()?;
@@ -331,6 +342,6 @@ where
 pub fn serialize_cbor(cbor_value: &Value) -> Result<Vec<u8>, Error> {
     let mut buf = Vec::new();
     cbor::ser::into_writer(cbor_value, &mut buf)
-        .map_err(|_e| Error::Cbor(CborError::EncodeFailed))?;
+        .map_err(|_e| Error::from(ErrorKind::Cbor(CborError::EncodeFailed)))?;
     Ok(buf)
 }

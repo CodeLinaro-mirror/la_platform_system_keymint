@@ -49,10 +49,33 @@ rust_library {
         "hal_v2",
         "hal_v3",
         "hal_v4",
+        "hal_v5",
     ],
     defaults: [
         "keymint_use_latest_hal_aidl_rust",
         "kmr_hal_defaults",
+    ],
+    rustlibs: [
+        "libkmr_hal_conversions",
+    ],
+}
+
+rust_library {
+    name: "libkmr_hal_v4",
+    crate_name: "kmr_hal",
+    srcs: ["src/lib.rs"],
+    vendor_available: true,
+    features: [
+        "hal_v2",
+        "hal_v3",
+        "hal_v4",
+    ],
+    defaults: [
+        "kmr_hal_defaults",
+    ],
+    rustlibs: [
+        "android.hardware.security.keymint-V4-rust",
+        "libkmr_hal_conversions_v4",
     ],
 }
 
@@ -62,14 +85,15 @@ rust_library {
     srcs: ["src/lib.rs"],
     vendor_available: true,
     features: [
-        "hal_v3",
         "hal_v2",
+        "hal_v3",
     ],
     defaults: [
         "kmr_hal_defaults",
     ],
     rustlibs: [
         "android.hardware.security.keymint-V3-rust",
+        "libkmr_hal_conversions_v3",
     ],
 }
 
@@ -86,6 +110,7 @@ rust_library {
     ],
     rustlibs: [
         "android.hardware.security.keymint-V2-rust",
+        "libkmr_hal_conversions_v2",
     ],
 }
 
@@ -99,6 +124,7 @@ rust_library {
     ],
     rustlibs: [
         "android.hardware.security.keymint-V1-rust",
+        "libkmr_hal_conversions_v1",
     ],
 }
 
@@ -110,12 +136,14 @@ rust_test {
         "hal_v2",
         "hal_v3",
         "hal_v4",
+        "hal_v5",
     ],
     defaults: [
         "keymint_use_latest_hal_aidl_rust",
         "kmr_hal_defaults",
     ],
     rustlibs: [
+        "libkmr_hal_conversions",
         "libkmr_wire",
     ],
     test_suites: ["general-tests"],

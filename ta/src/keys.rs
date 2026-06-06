@@ -22,7 +22,7 @@ use der::{referenced::RefToOwned, Decode, Encode, Sequence};
 use kmr_common::{
     crypto::{self, aes, rsa, KeyMaterial, OpaqueOr},
     der_err, get_bool_tag_value, get_opt_tag_value, get_tag_value, keyblob, km_err, tag,
-    try_to_vec, vec_try_with_capacity, Error, FallibleAllocExt,
+    try_to_vec, vec_try_with_capacity, Error, ErrorKind, FallibleAllocExt,
 };
 use kmr_wire::{
     keymint::{
@@ -91,8 +91,10 @@ pub struct KeyDescription<'a> {
 
 /// Indication of whether key import has a secure wrapper.
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum KeyImport {
+pub enum KeyImport {
+    /// Imported via secure wrapper.
     Wrapped,
+    /// Imported as raw material.
     NonWrapped,
 }
 
@@ -112,7 +114,7 @@ impl crate::KeyMintTa {
     pub(crate) fn get_signing_info(
         &self,
         key_type: device::SigningKeyType,
-    ) -> Result<SigningInfo, Error> {
+    ) -> Result<SigningInfo<'_>, Error> {
         let sign_info = self.dev.sign_info.as_ref().ok_or_else(|| {
             km_err!(AttestationKeysNotProvisioned, "batch attestation keys not available")
         })?;
@@ -237,6 +239,11 @@ impl crate::KeyMintTa {
                 op.update(tbs_data)?;
                 op.finish()
             }
+            KeyMaterial::MlDsa(_variant, key) => {
+                let mut op = self.imp.mldsa.begin_sign(key)?;
+                op.update(tbs_data)?;
+                op.finish()
+            }
             _ => Err(km_err!(IncompatibleAlgorithm, "unexpected cert signing key type")),
         }
     }
@@ -264,7 +271,9 @@ impl crate::KeyMintTa {
         try_to_vec(&tag[..16])
     }
 
-    pub(crate) fn generate_key(
+    /// Generates a new cryptographic key, specifying associated parameters, which must be
+    /// cryptographically bound to the key.
+    pub fn generate_key(
         &mut self,
         params: &[KeyParam],
         attestation_key: Option<AttestationKey>,
@@ -311,11 +320,15 @@ impl crate::KeyMintTa {
             crypto::KeyGenInfo::X25519 => {
                 self.imp.ec.generate_x25519_key(&mut *self.imp.rng, params)?
             }
+            crypto::KeyGenInfo::MlDsa(variant) => {
+                self.imp.mldsa.generate_key(&mut *self.imp.rng, variant, params)?
+            }
         };
         Ok((key_material, chars))
     }
 
-    pub(crate) fn import_key(
+    /// Imports key material into an IKeyMintDevice.
+    pub fn import_key(
         &mut self,
         params: &[KeyParam],
         key_format: KeyFormat,
@@ -378,6 +391,7 @@ impl crate::KeyMintTa {
             &mut Vec::<u8>::new(),
             &*self.imp.ec,
             &*self.imp.rsa,
+            &*self.imp.mldsa,
         )? {
             // Asymmetric keys return the public key inside an X.509 certificate.
             // Need to determine:
@@ -435,11 +449,12 @@ impl crate::KeyMintTa {
                             ))
                         }
                     };
-                    // Provide an indication of what's going to be signed, to allow the
-                    // implementation to switch between EC and RSA signing keys if it so chooses.
+                    // Depending on what's going to be signed, allow the implementation to switch
+                    // between EC and RSA signing keys if it so chooses.
                     let algo_hint = match &keyblob.key_material {
                         crypto::KeyMaterial::Rsa(_) => device::SigningAlgorithm::Rsa,
                         crypto::KeyMaterial::Ec(_, _, _) => device::SigningAlgorithm::Ec,
+                        crypto::KeyMaterial::MlDsa(_, _) => device::SigningAlgorithm::Ec,
                         _ => return Err(km_err!(InvalidArgument, "unexpected key type!")),
                     };
 
@@ -518,7 +533,9 @@ impl crate::KeyMintTa {
         })
     }
 
-    pub(crate) fn import_wrapped_key(
+    /// Securely imports a key, or key pair, returning a key blob and a description of the imported
+    /// key.
+    pub fn import_wrapped_key(
         &mut self,
         wrapped_key_data: &[u8],
         wrapping_key_blob: &[u8],
@@ -691,36 +708,38 @@ impl crate::KeyMintTa {
         )
     }
 
-    pub(crate) fn upgrade_key(
+    /// Upgrades an old key blob.
+    pub fn upgrade_key(
         &mut self,
         keyblob_to_upgrade: &[u8],
         upgrade_params: Vec<KeyParam>,
     ) -> Result<Vec<u8>, Error> {
         let (mut keyblob, mut modified) =
             match self.keyblob_parse_decrypt_backlevel(keyblob_to_upgrade, &upgrade_params) {
-                Ok(v) => (v.0, false),
-                Err(Error::Hal(ErrorCode::KeyRequiresUpgrade, _)) => {
-                    // Because `keyblob_parse_decrypt_backlevel` explicitly allows back-level
-                    // versioned keys, a `KeyRequiresUpgrade` error indicates that the keyblob looks
-                    // to be in legacy format.  Try to convert it.
-                    let legacy_handler =
-                        self.dev.legacy_key.as_mut().ok_or_else(|| {
+                Ok(result) => (result.keyblob, result.kek_context_is_outdated),
+                Err(e) => match e.kind() {
+                    ErrorKind::Hal(ErrorCode::KeyRequiresUpgrade, _) => {
+                        // Because `keyblob_parse_decrypt_backlevel` explicitly allows back-level
+                        // versioned keys, a `KeyRequiresUpgrade` error indicates that the keyblob
+                        // looks to be in legacy format.  Try to convert it.
+                        let legacy_handler = self.dev.legacy_key.as_mut().ok_or_else(|| {
                             km_err!(KeymintNotConfigured, "no legacy key handler")
                         })?;
-                    (
-                        legacy_handler.convert_legacy_key(
-                            keyblob_to_upgrade,
-                            &upgrade_params,
-                            self.boot_info
-                                .as_ref()
-                                .ok_or_else(|| km_err!(HardwareNotYetAvailable, "no boot info"))?,
-                            self.hw_info.security_level,
-                        )?,
-                        // Force the emission of a new keyblob even if versions are the same.
-                        true,
-                    )
-                }
-                Err(e) => return Err(e),
+                        (
+                            legacy_handler.convert_legacy_key(
+                                keyblob_to_upgrade,
+                                &upgrade_params,
+                                self.boot_info.as_ref().ok_or_else(|| {
+                                    km_err!(HardwareNotYetAvailable, "no boot info")
+                                })?,
+                                self.hw_info.security_level,
+                            )?,
+                            // Force the emission of a new keyblob even if versions are the same.
+                            true,
+                        )
+                    }
+                    _ => return Err(e),
+                },
             };
 
         fn upgrade(v: &mut u32, curr: u32, name: &str) -> Result<bool, Error> {
@@ -795,9 +814,9 @@ impl crate::KeyMintTa {
             return Ok(Vec::new());
         }
 
-        // Now re-build the keyblob. Use a potentially fresh key encryption key, and potentially a
-        // new secure deletion secret slot. (The old slot will be released when Keystore performs
-        // the corresponding `deleteKey` operation on the old keyblob.
+        // Now re-build the keyblob. Use a potentially fresh key encryption key and context, and
+        // potentially a new secure deletion secret slot. (The old slot will be released when
+        // Keystore performs the corresponding `deleteKey` operation on the old keyblob.)
         let kek_context = self.dev.keys.kek_context()?;
         let root_kek = self.root_kek(&kek_context)?;
         let hidden = tag::hidden(&upgrade_params, self.root_of_trust()?)?;

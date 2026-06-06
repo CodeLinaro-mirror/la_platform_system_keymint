@@ -27,6 +27,7 @@ use core::{
     convert::TryInto,
     fmt::{self, Debug},
 };
+use kmr_hal_conversions as hal;
 use kmr_wire::{
     cbor, cbor_type_error, keymint::ErrorCode, keymint::NEXT_MESSAGE_SIGNAL_TRUE, AsCborValue,
     CborError, Code, KeyMintOperation,
@@ -43,11 +44,11 @@ use thiserror::Error;
 pub use binder;
 
 pub mod env;
-pub mod hal;
 pub mod keymint;
 pub mod rpc;
 pub mod secureclock;
 pub mod sharedsecret;
+
 #[cfg(test)]
 mod tests;
 
@@ -232,7 +233,7 @@ where
             T::MAX_SIZE
         );
         return Err(binder::Status::new_service_specific_error(
-            ErrorCode::InvalidInputLength as i32,
+            ErrorCode::InvalidArgument as i32,
             Some(&CString::new("encoded request message too large").unwrap()),
         ));
     }
@@ -294,7 +295,7 @@ where
 /// an associated TA.
 trait ChannelHalService<T: SerializedChannel> {
     /// Return the underlying channel.
-    fn channel(&self) -> MutexGuard<T>;
+    fn channel(&self) -> MutexGuard<'_, T>;
 
     /// Execute the given request, by serializing it and sending it down the internal channel.  Then
     /// read and deserialize the response.
@@ -318,7 +319,9 @@ pub fn send_hal_info<T: SerializedChannel>(channel: &mut T) -> binder::Result<()
     info!("HAL->TA: environment info is {req:?}");
     let _rsp: kmr_wire::SetHalInfoResponse = channel_execute(channel, req)?;
 
-    let aidl_version = if cfg!(feature = "hal_v4") {
+    let aidl_version = if cfg!(feature = "hal_v5") {
+        500
+    } else if cfg!(feature = "hal_v4") {
         400
     } else if cfg!(feature = "hal_v3") {
         300
@@ -385,6 +388,7 @@ pub fn register_binder_services<T: SerializedChannel + 'static>(
 ) -> Result<(), HalServiceError> {
     for hal in hals_to_register {
         let service_name = format!("{hal}/{instance}");
+
         binder::add_service(&service_name, hal.new_binder(channel))
             .map_err(|e| format!("Failed to register service {service_name}: {e:?}"))?;
         info!("Successfully registered {service_name}");

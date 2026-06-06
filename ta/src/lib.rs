@@ -29,7 +29,7 @@ use kmr_common::{
     crypto::{self, hmac, OpaqueOr},
     get_bool_tag_value,
     keyblob::{self, RootOfTrustInfo, SecureDeletionSlot},
-    km_err, tag, try_to_vec, vec_try, vec_try_with_capacity, Error, FallibleAllocExt,
+    km_err, tag, try_to_vec, vec_try, vec_try_with_capacity, Error, ErrorKind, FallibleAllocExt,
 };
 use kmr_wire::{
     coset::TaggedCborSerializable,
@@ -49,7 +49,7 @@ mod cert;
 mod clock;
 pub mod device;
 pub mod keys;
-mod operation;
+pub mod operation;
 pub mod rkp;
 mod secret;
 
@@ -63,6 +63,9 @@ mod tests;
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyMintHalVersion {
+    /// V5 removes support for destroying attestation IDs, and adds support for ML-DSA and IMEI
+    /// reordering.
+    V5 = 500,
     /// V4 adds support for attestation of module information.
     V4 = 400,
     /// V3 adds support for attestation of second IMEI value.
@@ -74,15 +77,15 @@ pub enum KeyMintHalVersion {
 }
 
 /// Version code for current KeyMint.
-pub const KEYMINT_CURRENT_VERSION: KeyMintHalVersion = KeyMintHalVersion::V4;
+pub const KEYMINT_CURRENT_VERSION: KeyMintHalVersion = KeyMintHalVersion::V5;
 
-/// Maximum number of parallel operations supported when running as TEE.
-const MAX_TEE_OPERATIONS: usize = 16;
+/// Default max number of parallel operations supported when running as TEE.
+const DEFAULT_MAX_TEE_OPERATIONS: usize = 16;
 
-/// Maximum number of parallel operations supported when running as StrongBox.
-const MAX_STRONGBOX_OPERATIONS: usize = 4;
+/// Default max number of parallel operations supported when running as StrongBox.
+const DEFAULT_MAX_STRONGBOX_OPERATIONS: usize = 4;
 
-/// Maximum number of keys whose use count can be tracked.
+/// Max number of keys whose use count can be tracked.
 const MAX_USE_COUNTED_KEYS: usize = 32;
 
 /// Tags allowed in `KeyMintTa::additional_attestation_info`.
@@ -125,6 +128,9 @@ pub struct KeyMintTa {
     /// The version of the HAL AIDL interface specification that this TA acts as.
     aidl_version: KeyMintHalVersion,
 
+    /// Versions of the HAL that this TA can be requested to act as.
+    allowed_aidl_versions: Box<[KeyMintHalVersion]>,
+
     /**
      * State that is set after the TA starts, but latched thereafter.
      */
@@ -134,7 +140,7 @@ pub struct KeyMintTa {
 
     /// Information provided by the bootloader once at start of day.
     boot_info: Option<keymint::BootInfo>,
-    rot_data: Option<Vec<u8>>,
+    rot_data: Option<Box<[u8]>>,
 
     /// Information provided by the HAL service once at start of day.
     hal_info: Option<HalInfo>,
@@ -171,7 +177,7 @@ pub struct KeyMintTa {
     rot_challenge: [u8; 16],
 
     /// The operation table.
-    operations: Vec<Option<Operation>>,
+    operations: Box<[Option<Operation>]>,
 
     /// Use counts for keys where this is tracked.
     use_count: [Option<UseCount>; MAX_USE_COUNTED_KEYS],
@@ -198,7 +204,7 @@ pub fn split_rsp(mut rsp_data: &[u8], max_size: usize) -> Result<Vec<Vec<u8>>, E
     // Need to allocate one byte for the more_msg_signal.
     let allowed_msg_length = max_size - 1;
     let mut num_of_splits = rsp_data.len() / allowed_msg_length;
-    if rsp_data.len() % allowed_msg_length > 0 {
+    if !rsp_data.len().is_multiple_of(allowed_msg_length) {
         num_of_splits += 1;
     }
     let mut split_rsp = vec_try_with_capacity!(num_of_splits)?;
@@ -303,6 +309,22 @@ pub struct HalInfo {
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct KeyId([u8; 32]);
 
+struct KeyBlobDecryptionResult {
+    keyblob: keyblob::PlaintextKeyBlob,
+    slot: Option<SecureDeletionSlot>,
+    kek_context_is_outdated: bool,
+}
+
+/// Configuration for the KeyMint TA.
+#[non_exhaustive]
+#[derive(Default)]
+pub struct Config {
+    /// Maximum number of parallel operations supported.
+    pub max_operations: Option<usize>,
+    /// Allowed AIDL versions.
+    pub allowed_aidl_versions: Vec<KeyMintHalVersion>,
+}
+
 impl KeyMintTa {
     /// Create a new [`KeyMintTa`] instance.
     pub fn new(
@@ -311,11 +333,24 @@ impl KeyMintTa {
         imp: crypto::Implementation,
         dev: device::Implementation,
     ) -> Self {
-        let max_operations = if hw_info.security_level == SecurityLevel::Strongbox {
-            MAX_STRONGBOX_OPERATIONS
-        } else {
-            MAX_TEE_OPERATIONS
-        };
+        Self::new_with_config(hw_info, rpc_info, imp, dev, Config::default())
+    }
+
+    /// Create a new [`KeyMintTa`] instance with the given configuration.
+    pub fn new_with_config(
+        hw_info: HardwareInfo,
+        rpc_info: RpcInfo,
+        imp: crypto::Implementation,
+        dev: device::Implementation,
+        config: Config,
+    ) -> Self {
+        let max_operations = config.max_operations.unwrap_or_else(|| {
+            if hw_info.security_level == SecurityLevel::Strongbox {
+                DEFAULT_MAX_STRONGBOX_OPERATIONS
+            } else {
+                DEFAULT_MAX_TEE_OPERATIONS
+            }
+        });
         Self {
             imp,
             dev,
@@ -330,6 +365,7 @@ impl KeyMintTa {
             hw_info,
             rpc_info,
             aidl_version: KEYMINT_CURRENT_VERSION,
+            allowed_aidl_versions: config.allowed_aidl_versions.into(),
             boot_info: None,
             rot_data: None,
             hal_info: None,
@@ -346,6 +382,13 @@ impl KeyMintTa {
             Some(device_hmac) => device_hmac.get_hmac_key(),
             None => None,
         }
+    }
+
+    /// Sets the `DeviceHmac` implementation.
+    ///
+    /// This allows for dependency injection, decoupling the TA from the `ISharedSecret` HAL.
+    pub fn set_device_hmac(&mut self, device_hmac: Box<dyn device::DeviceHmac>) {
+        self.device_hmac = Some(device_hmac);
     }
 
     /// Indicate whether the current device is acting as a StrongBox instance.
@@ -391,7 +434,7 @@ impl KeyMintTa {
         &self,
         key_blob: &[u8],
         params: &[KeyParam],
-    ) -> Result<(keyblob::PlaintextKeyBlob, Option<SecureDeletionSlot>), Error> {
+    ) -> Result<KeyBlobDecryptionResult, Error> {
         let encrypted_keyblob = match keyblob::EncryptedKeyBlob::new(key_blob) {
             Ok(k) => k,
             Err(e) => {
@@ -407,8 +450,10 @@ impl KeyMintTa {
                 return Err(e);
             }
         };
+        let kek_context_is_outdated =
+            self.dev.keys.kek_context_is_outdated(encrypted_keyblob.kek_context())?;
         let hidden = tag::hidden(params, self.root_of_trust()?)?;
-        let sdd_slot = encrypted_keyblob.secure_deletion_slot();
+        let slot = encrypted_keyblob.secure_deletion_slot();
         let root_kek = self.root_kek(encrypted_keyblob.kek_context())?;
         let keyblob = keyblob::decrypt(
             match &self.dev.sdd_mgr {
@@ -421,7 +466,7 @@ impl KeyMintTa {
             encrypted_keyblob,
             hidden,
         )?;
-        Ok((keyblob, sdd_slot))
+        Ok(KeyBlobDecryptionResult { keyblob, slot, kek_context_is_outdated })
     }
 
     /// Parse and decrypt an encrypted key blob, detecting keys that require upgrade.
@@ -430,7 +475,11 @@ impl KeyMintTa {
         key_blob: &[u8],
         params: &[KeyParam],
     ) -> Result<(keyblob::PlaintextKeyBlob, Option<SecureDeletionSlot>), Error> {
-        let (keyblob, slot) = self.keyblob_parse_decrypt_backlevel(key_blob, params)?;
+        let KeyBlobDecryptionResult { keyblob, slot, kek_context_is_outdated } =
+            self.keyblob_parse_decrypt_backlevel(key_blob, params)?;
+        if kek_context_is_outdated {
+            return Err(km_err!(KeyRequiresUpgrade, "KEK context outdated, request upgrade"));
+        }
 
         // Check all of the patchlevels and versions to see if key upgrade is required.
         fn check(v: &u32, curr: u32, name: &str) -> Result<(), Error> {
@@ -550,9 +599,12 @@ impl KeyMintTa {
         }
     }
 
-    /// Configure the boot-specific root of trust info.  KeyMint implementors should call this
-    /// method when this information arrives from the bootloader (which happens in an
-    /// implementation-specific manner).
+    /// Configure the boot-specific root of trust info.
+    ///
+    /// KeyMint implementors should call this method when this information arrives from the
+    /// bootloader, which uses an implementation-specific mechanism.  This transfer mechanism should
+    /// be secure; the contents of the information should not be modifiable by a subverted
+    /// Android userspace.
     pub fn set_boot_info(&mut self, boot_info: keymint::BootInfo) -> Result<(), Error> {
         if !self.in_early_boot {
             error!("Rejecting attempt to set boot info {boot_info:?} after early boot");
@@ -569,9 +621,7 @@ impl KeyMintTa {
             } else {
                 return Err(km_err!(
                     RootOfTrustAlreadySet,
-                    "attempt to set boot info to {:?} but already set to {:?}",
-                    boot_info,
-                    existing_boot_info
+                    "attempt to set boot info to {boot_info:?} but already set to {existing_boot_info:?}",
                 ));
             }
         } else {
@@ -582,10 +632,12 @@ impl KeyMintTa {
                 verified_boot_state: boot_info.verified_boot_state,
             };
             self.boot_info = Some(boot_info);
-            self.rot_data =
-                Some(rot_info.into_vec().map_err(|e| {
-                    km_err!(EncodingError, "failed to encode root-of-trust: {:?}", e)
-                })?);
+            self.rot_data = Some(
+                rot_info
+                    .into_vec()
+                    .map_err(|e| km_err!(EncodingError, "failed to encode root-of-trust: {e:?}"))?
+                    .into(),
+            );
         }
         Ok(())
     }
@@ -603,10 +655,7 @@ impl KeyMintTa {
             info!("Setting hal_info to {hal_info:?}");
             self.hal_info = Some(hal_info);
         } else {
-            warn!(
-                "Hal info already set to {:?}, ignoring new values {:?}",
-                self.hal_info, hal_info
-            );
+            warn!("Hal info already set to {:?}, ignoring new values {hal_info:?}", self.hal_info);
         }
     }
 
@@ -617,18 +666,22 @@ impl KeyMintTa {
             200 => KeyMintHalVersion::V2,
             300 => KeyMintHalVersion::V3,
             400 => KeyMintHalVersion::V4,
+            500 => KeyMintHalVersion::V5,
             _ => return Err(km_err!(InvalidArgument, "unsupported HAL version {}", aidl_version)),
         };
         if aidl_version == self.aidl_version {
             debug!("Set aidl_version to existing version {aidl_version:?}");
+        } else if self.allowed_aidl_versions.contains(&aidl_version) {
+            info!("Change aidl_version from {:?} to allowed {aidl_version:?}", self.aidl_version);
+            self.aidl_version = aidl_version;
         } else if cfg!(feature = "downgrade") {
-            info!("Change aidl_version from {:?} to {:?}", self.aidl_version, aidl_version);
+            info!("Change aidl_version from {:?} to {aidl_version:?}", self.aidl_version);
             self.aidl_version = aidl_version;
         } else {
             // Only allow HAL-triggered downgrade if the "downgrade" feature is enabled.
             warn!(
-                "Ignoring request to change aidl_version from {:?} to {:?}",
-                self.aidl_version, aidl_version
+                "Ignoring request to change aidl_version from {:?} to {aidl_version:?}",
+                self.aidl_version,
             );
         }
         Ok(())
@@ -653,8 +706,9 @@ impl KeyMintTa {
             if let Some(get_ids_impl) = self.dev.attest_ids.as_ref() {
                 // Attestation IDs are not populated, but we have a trait implementation that
                 // may provide them.
-                match get_ids_impl.get() {
-                    Ok(ids) => *self.attestation_id_info.borrow_mut() = Some(Rc::new(ids)),
+                match get_ids_impl.get_ids() {
+                    Ok(Some(ids)) => *self.attestation_id_info.borrow_mut() = Some(Rc::new(ids)),
+                    Ok(None) => warn!("Attestation IDs not yet available"),
                     Err(e) => error!("Failed to retrieve attestation IDs: {e:?}"),
                 }
             }
@@ -724,7 +778,9 @@ impl KeyMintTa {
                 let verified_boot_state = match VerifiedBootState::try_from(req.verified_boot_state)
                 {
                     Ok(state) => state,
-                    Err(e) => return op_error_rsp(SetBootInfoRequest::CODE, Error::Cbor(e)),
+                    Err(e) => {
+                        return op_error_rsp(SetBootInfoRequest::CODE, ErrorKind::Cbor(e).into())
+                    }
                 };
                 match self.set_boot_info(keymint::BootInfo {
                     verified_boot_key: req.verified_boot_key,
@@ -846,13 +902,22 @@ impl KeyMintTa {
                 Ok(_ret) => op_ok_rsp(PerformOpRsp::DeviceDeleteAllKeys(DeleteAllKeysResponse {})),
                 Err(e) => op_error_rsp(DeleteAllKeysRequest::CODE, e),
             },
-            PerformOpReq::DeviceDestroyAttestationIds(_req) => match self.destroy_attestation_ids()
-            {
-                Ok(_ret) => op_ok_rsp(PerformOpRsp::DeviceDestroyAttestationIds(
-                    DestroyAttestationIdsResponse {},
-                )),
-                Err(e) => op_error_rsp(DestroyAttestationIdsRequest::CODE, e),
-            },
+            PerformOpReq::DeviceDestroyAttestationIds(_req) => {
+                let aidl_version = self.aidl_version as i32;
+                if aidl_version >= 500 {
+                    let error: Error = km_err!(
+                        Unimplemented,
+                        "AIDL version ({aidl_version:?}) >= 500 doesn't support destroying attestation IDs",
+                    );
+                    return op_error_rsp(DestroyAttestationIdsRequest::CODE, error);
+                }
+                match self.destroy_attestation_ids() {
+                    Ok(_ret) => op_ok_rsp(PerformOpRsp::DeviceDestroyAttestationIds(
+                        DestroyAttestationIdsResponse {},
+                    )),
+                    Err(e) => op_error_rsp(DestroyAttestationIdsRequest::CODE, e),
+                }
+            }
             PerformOpReq::DeviceBegin(req) => {
                 match self.begin_operation(req.purpose, &req.key_blob, req.params, req.auth_token) {
                     Ok(ret) => op_ok_rsp(PerformOpRsp::DeviceBegin(BeginResponse { ret })),
@@ -989,23 +1054,26 @@ impl KeyMintTa {
         }
     }
 
-    fn add_rng_entropy(&mut self, data: &[u8]) -> Result<(), Error> {
+    /// Adds entropy to the RNG used by KeyMint.
+    pub fn add_rng_entropy(&mut self, data: &[u8]) -> Result<(), Error> {
         if data.len() > 2048 {
             return Err(km_err!(InvalidInputLength, "entropy size {} too large", data.len()));
         };
-
-        info!("add {} bytes of entropy", data.len());
         self.imp.rng.add_entropy(data);
         Ok(())
     }
 
-    fn early_boot_ended(&mut self) -> Result<(), Error> {
+    /// Called by client to notify the IKeyMintDevice that the device has left the early boot state,
+    /// and that keys with the EARLY_BOOT_ONLY tag may no longer be used.
+    pub fn early_boot_ended(&mut self) -> Result<(), Error> {
         info!("early boot ended");
         self.in_early_boot = false;
         Ok(())
     }
 
-    fn get_hardware_info(&self) -> Result<KeyMintHardwareInfo, Error> {
+    /// Retrieves information containaining the underlying IKeyMintDevice hardware, such as version
+    /// number, security level, keyMint name and author name.
+    pub fn get_hardware_info(&self) -> Result<KeyMintHardwareInfo, Error> {
         Ok(KeyMintHardwareInfo {
             version_number: self.hw_info.version_number,
             security_level: self.hw_info.security_level,
@@ -1015,7 +1083,8 @@ impl KeyMintTa {
         })
     }
 
-    fn delete_key(&mut self, keyblob: &[u8]) -> Result<(), Error> {
+    /// Deletes the key, or key pair, associated with the key blob.
+    pub fn delete_key(&mut self, keyblob: &[u8]) -> Result<(), Error> {
         // Parse the keyblob. It cannot be decrypted, because hidden parameters are not available
         // (there is no `params` for them to arrive in).
         if let Ok(keyblob::EncryptedKeyBlob::V1(encrypted_keyblob)) =
@@ -1044,7 +1113,8 @@ impl KeyMintTa {
         Ok(())
     }
 
-    fn delete_all_keys(&mut self) -> Result<(), Error> {
+    /// Deletes all keys in the hardware keystore.
+    pub fn delete_all_keys(&mut self) -> Result<(), Error> {
         if let Some(sdd_mgr) = &mut self.dev.sdd_mgr {
             error!("secure deleting all keys -- device likely to need factory reset!");
             sdd_mgr.delete_all();
@@ -1068,7 +1138,9 @@ impl KeyMintTa {
         }
     }
 
-    fn get_root_of_trust_challenge(&mut self) -> Result<[u8; 16], Error> {
+    /// Returns a 16-byte random challenge nonce, used to prove freshness when exchanging root of
+    /// trust data.
+    pub fn get_root_of_trust_challenge(&mut self) -> Result<[u8; 16], Error> {
         if !self.is_strongbox() {
             return Err(km_err!(Unimplemented, "root-of-trust challenge only for StrongBox"));
         }
@@ -1076,7 +1148,8 @@ impl KeyMintTa {
         Ok(self.rot_challenge)
     }
 
-    fn get_root_of_trust(&mut self, challenge: &[u8]) -> Result<Vec<u8>, Error> {
+    /// Returns the TEE KeyMint Root of Trust data.
+    pub fn get_root_of_trust(&mut self, challenge: &[u8]) -> Result<Vec<u8>, Error> {
         if self.is_strongbox() {
             return Err(km_err!(Unimplemented, "root-of-trust retrieval not for StrongBox"));
         }
@@ -1096,21 +1169,24 @@ impl KeyMintTa {
             .map_err(|_e| km_err!(EncodingError, "Failed to CBOR-encode RootOfTrust"))
     }
 
-    fn send_root_of_trust(&mut self, root_of_trust: &[u8]) -> Result<(), Error> {
+    /// Delivers the TEE KeyMint Root of Trust data to StrongBox KeyMint.
+    pub fn send_root_of_trust(&mut self, root_of_trust: &[u8]) -> Result<(), Error> {
         if !self.is_strongbox() {
             return Err(km_err!(Unimplemented, "root-of-trust delivery only for StrongBox"));
         }
         let mac0 = coset::CoseMac0::from_tagged_slice(root_of_trust)
             .map_err(|_e| km_err!(InvalidArgument, "Failed to CBOR-decode CoseMac0"))?;
-        mac0.verify_tag(&self.rot_challenge, |tag, data| {
-            match self.verify_device_hmac(data, tag) {
+        mac0.verify_payload_tag(
+            &self.rot_challenge,
+            || km_err!(InvalidArgument, "No payload in CoseMac0"),
+            |tag, data| match self.verify_device_hmac(data, tag) {
                 Ok(true) => Ok(()),
                 Ok(false) => {
                     Err(km_err!(VerificationFailed, "HMAC verification of RootOfTrust failed"))
                 }
                 Err(e) => Err(e),
-            }
-        })?;
+            },
+        )?;
         let payload =
             mac0.payload.ok_or_else(|| km_err!(InvalidArgument, "Missing payload in CoseMac0"))?;
         let boot_info = keymint::BootInfo::from_tagged_slice(&payload)
@@ -1124,7 +1200,8 @@ impl KeyMintTa {
         Ok(())
     }
 
-    fn set_additional_attestation_info(&mut self, info: Vec<KeyParam>) -> Result<(), Error> {
+    /// Called by Android to deliver additional attestation information to the IKeyMintDevice.
+    pub fn set_additional_attestation_info(&mut self, info: Vec<KeyParam>) -> Result<(), Error> {
         for param in info {
             let tag = param.tag();
             if !ALLOWED_ADDITIONAL_ATTESTATION_TAGS.contains(&tag) {
@@ -1162,7 +1239,8 @@ impl KeyMintTa {
         Ok(())
     }
 
-    fn convert_storage_key_to_ephemeral(&self, keyblob: &[u8]) -> Result<Vec<u8>, Error> {
+    /// Called by the client to get a wrapped per-boot ephemeral key from a wrapped storage key.
+    pub fn convert_storage_key_to_ephemeral(&self, keyblob: &[u8]) -> Result<Vec<u8>, Error> {
         if let Some(sk_wrapper) = &self.dev.sk_wrapper {
             // Parse and decrypt the keyblob. Note that there is no way to provide extra hidden
             // params on the API.
@@ -1182,7 +1260,8 @@ impl KeyMintTa {
         }
     }
 
-    fn get_key_characteristics(
+    /// Returns KeyMint-enforced parameters associated with the provided key.
+    pub fn get_key_characteristics(
         &self,
         key_blob: &[u8],
         app_id: Vec<u8>,
@@ -1276,26 +1355,25 @@ fn error_rsp(error_code: i32) -> PerformOpResponse {
 fn op_error_rsp(op: KeyMintOperation, err: Error) -> PerformOpResponse {
     warn!("failing {op:?} request with error {err:?}");
     if kmr_wire::is_rpc_operation(op) {
-        // The IRemotelyProvisionedComponent HAL uses a different error space than the
-        // other HALs.
-        let rpc_err: rpc::ErrorCode = match err {
-            Error::Cbor(_) | Error::Der(_) | Error::Alloc(_) => rpc::ErrorCode::Failed,
-            Error::Hal(_, _) => {
+        // The IRemotelyProvisionedComponent HAL uses its own error space.
+        let rpc_err: rpc::ErrorCode = match err.kind() {
+            ErrorKind::Cbor(_) | ErrorKind::Der(_) | ErrorKind::Alloc(_) => rpc::ErrorCode::Failed,
+            ErrorKind::Hal(_, _) => {
                 error!("encountered non-RKP error on RKP method! {err:?}");
                 rpc::ErrorCode::Failed
             }
-            Error::Rpc(e, _) => e,
+            ErrorKind::Rpc(e, _) => *e,
         };
         error_rsp(rpc_err as i32)
     } else {
-        let hal_err = match err {
-            Error::Cbor(_) | Error::Der(_) => ErrorCode::InvalidArgument,
-            Error::Hal(e, _) => e,
-            Error::Rpc(_, _) => {
+        let hal_err = match err.kind() {
+            ErrorKind::Cbor(_) | ErrorKind::Der(_) => ErrorCode::InvalidArgument,
+            ErrorKind::Hal(e, _) => *e,
+            ErrorKind::Rpc(_, _) => {
                 error!("encountered RKP error on non-RKP method! {err:?}");
                 ErrorCode::InvalidArgument
             }
-            Error::Alloc(_) => ErrorCode::MemoryAllocationFailed,
+            ErrorKind::Alloc(_) => ErrorCode::MemoryAllocationFailed,
         };
         error_rsp(hal_err as i32)
     }
