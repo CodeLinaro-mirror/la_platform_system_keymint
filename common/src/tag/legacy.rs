@@ -21,7 +21,7 @@ use core::convert::{TryFrom, TryInto};
 use kmr_wire::{
     keymint::{
         Algorithm, BlockMode, DateTime, Digest, EcCurve, KeyOrigin, KeyParam, KeyPurpose,
-        MlDsaVariant, PaddingMode, Tag,
+        MlDsaVariant, MlKemVariant, PaddingMode, Tag,
     },
     KeySizeInBits, RsaExponent,
 };
@@ -180,6 +180,9 @@ pub fn serialize(params: &[KeyParam]) -> Result<Vec<u8>, Error> {
             }
             KeyParam::Origin(v) => result.try_extend_from_slice(&(*v as u32).to_ne_bytes())?,
             KeyParam::MlDsaVariant(v) => {
+                result.try_extend_from_slice(&(*v as u32).to_ne_bytes())?
+            }
+            KeyParam::MlKemVariant(v) => {
                 result.try_extend_from_slice(&(*v as u32).to_ne_bytes())?
             }
 
@@ -358,6 +361,9 @@ pub fn deserialize(data: &mut &[u8]) -> Result<Vec<KeyParam>, Error> {
             }
             Tag::MlDsaVariant => KeyParam::MlDsaVariant(
                 <MlDsaVariant>::try_from(consume_i32(data)?).map_err(enum_err)?,
+            ),
+            Tag::MlKemVariant => KeyParam::MlKemVariant(
+                <MlKemVariant>::try_from(consume_i32(data)?).map_err(enum_err)?,
             ),
 
             // `u32`-holding variants.

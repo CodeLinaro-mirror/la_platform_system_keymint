@@ -308,6 +308,25 @@ impl crate::KeyMintTa {
                     }
                 },
             },
+            KeyMaterial::MlKem(_variant, key) => Operation {
+                handle: op_handle,
+                aad_allowed: false,
+                input_size: 0,
+                slot_to_delete,
+                trusted_conf_data,
+                auth_info: op_auth_info,
+                crypto_op: match purpose {
+                    KeyPurpose::Decapsulate => {
+                        CryptoOperation::MlKemDecapsulate(self.imp.mlkem.begin_decapsulate(key)?)
+                    }
+                    _ => {
+                        return Err(km_err!(
+                            IncompatiblePurpose,
+                            "invalid purpose {purpose:?} for ML-KEM key",
+                        ));
+                    }
+                },
+            },
         };
         self.operations[op_idx] = Some(op);
         if presence_required {
@@ -401,6 +420,7 @@ fn check_begin_params(
             | (Algorithm::Rsa, KeyPurpose::AttestKey)
             | (Algorithm::MlDsa, KeyPurpose::Sign)
             | (Algorithm::MlDsa, KeyPurpose::AttestKey)
+            | (Algorithm::MlKem, KeyPurpose::Decapsulate)
     );
     if !valid_purpose {
         return Err(km_err!(
@@ -432,7 +452,7 @@ fn check_begin_params(
         Algorithm::Rsa => check_begin_rsa_params(chars, purpose, params),
         Algorithm::Ec => check_begin_ec_params(chars, purpose, params),
         Algorithm::MlDsa => check_begin_mldsa_params(purpose, params),
-        Algorithm::MlKem => todo!(),
+        Algorithm::MlKem => check_begin_mlkem_params(purpose, params),
         Algorithm::Aes => check_begin_aes_params(chars, params, nonce.map(|v| v.as_ref())),
         Algorithm::TripleDes => check_begin_3des_params(params, nonce.map(|v| v.as_ref())),
         Algorithm::Hmac => check_begin_hmac_params(chars, purpose, params),
@@ -662,6 +682,18 @@ fn check_begin_mldsa_params(
         }
     }
     Ok(BeginParamsToCheck { block_mode: false, padding: false, digest: true, mgf_digest: false })
+}
+
+/// Check that an ML-KEM operation with the given `purpose` and `params` can validly be started.
+fn check_begin_mlkem_params(
+    purpose: KeyPurpose,
+    params: &[KeyParam],
+) -> Result<BeginParamsToCheck, Error> {
+    if purpose == KeyPurpose::Decapsulate {
+        reject_some_padding(params)?;
+        reject_some_digest(params)?;
+    }
+    Ok(BeginParamsToCheck { block_mode: false, padding: false, digest: false, mgf_digest: false })
 }
 
 /// Check that an AES operation with the given `purpose` and `params` can validly be started

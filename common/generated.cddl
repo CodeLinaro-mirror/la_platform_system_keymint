@@ -124,6 +124,7 @@ ErrorCode = &(
     ErrorCode_HardwareNotYetAvailable: -85,
     ErrorCode_ModuleHashAlreadySet: -86,
     ErrorCode_UnsupportedMlDsaVariant: -87,
+    ErrorCode_UnsupportedMlKemVariant: -88,
     ErrorCode_Unimplemented: -100,
     ErrorCode_VersionMismatch: -101,
     ErrorCode_UnknownError: -1000,
@@ -156,10 +157,15 @@ KeyPurpose = &(
     KeyPurpose_WrapKey: 5,
     KeyPurpose_AgreeKey: 6,
     KeyPurpose_AttestKey: 7,
+    KeyPurpose_Decapsulate: 8,
 )
 MlDsaVariant = &(
     MlDsaVariant_MlDsa65: 1,
     MlDsaVariant_MlDsa87: 2,
+)
+MlKemVariant = &(
+    MlKemVariant_MlKem768: 1,
+    MlKemVariant_MlKem1024: 2,
 )
 PaddingMode = &(
     PaddingMode_None: 1,
@@ -187,6 +193,7 @@ Tag = &(
     Tag_MinMacLength: 805306376,
     Tag_EcCurve: 268435466,
     Tag_MlDsaVariant: 268435467,
+    Tag_MlKemVariant: 268435468,
     Tag_RsaPublicExponent: 1342177480,
     Tag_IncludeUniqueId: 1879048394,
     Tag_RsaOaepMgfDigest: 536871115,
@@ -330,6 +337,7 @@ KeyParam = &(
     [536870917, Digest], ; Tag_Digest
     [268435466, EcCurve], ; Tag_EcCurve
     [268435467, MlDsaVariant], ; Tag_MlDsaVariant
+    [268435468, MlKemVariant], ; Tag_MlKemVariant
     [268436158, KeyOrigin], ; Tag_Origin
     [536870913, KeyPurpose], ; Tag_Purpose
     [805306371, KeySizeInBits], ; Tag_KeySize

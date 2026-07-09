@@ -72,6 +72,10 @@ pub fn failed_conversion(err: wire::ValueNotRecognized) -> binder::Status {
         wire::ValueNotRecognized::MlDsaVariant => {
             keymint::ErrorCode::ErrorCode::UNSUPPORTED_ML_DSA_VARIANT
         }
+        #[cfg(feature = "hal_v6")]
+        wire::ValueNotRecognized::MlKemVariant => {
+            keymint::ErrorCode::ErrorCode::UNSUPPORTED_ML_KEM_VARIANT
+        }
         _ => keymint::ErrorCode::ErrorCode::INVALID_ARGUMENT,
     };
     binder::Status::new_service_specific_error(
@@ -271,6 +275,15 @@ impl Fromm<wire::keymint::KeyParam> for keymint::KeyParameter::KeyParameter {
             #[cfg(not(feature = "hal_v5"))]
             KeyParam::MlDsaVariant(v) => {
                 error!("TA emitted ML_DSA_VARIANT tag but HAL v5 is not supported");
+                (Tag::INVALID, KeyParameterValue::Integer(v as i32))
+            }
+            #[cfg(feature = "hal_v6")]
+            KeyParam::MlKemVariant(v) => {
+                (Tag::ML_KEM_VARIANT, KeyParameterValue::MlKemVariant(v.innto()))
+            }
+            #[cfg(not(feature = "hal_v6"))]
+            KeyParam::MlKemVariant(v) => {
+                error!("TA emitted ML_KEM_VARIANT tag but HAL v6 is not supported");
                 (Tag::INVALID, KeyParameterValue::Integer(v as i32))
             }
 
@@ -560,6 +573,10 @@ impl TryFromm<&keymint::KeyParameter::KeyParameter> for Option<KeyParam> {
             keymint::Tag::Tag::ML_DSA_VARIANT => {
                 Some(KeyParam::MlDsaVariant(value_of!(val, MlDsaVariant)?.try_innto()?))
             }
+            #[cfg(feature = "hal_v6")]
+            keymint::Tag::Tag::ML_KEM_VARIANT => {
+                Some(KeyParam::MlKemVariant(value_of!(val, MlKemVariant)?.try_innto()?))
+            }
 
             // Special case: although `Tag::USER_AUTH_TYPE` claims to have an associated enum, it's
             // actually a bitmask rather than an enum.
@@ -794,6 +811,8 @@ enum_convert! { wire::keymint::KeyOrigin => keymint::KeyOrigin::KeyOrigin }
 enum_convert! { wire::keymint::KeyPurpose => keymint::KeyPurpose::KeyPurpose }
 #[cfg(feature = "hal_v5")]
 enum_convert! { wire::keymint::MlDsaVariant => keymint::MlDsaVariant::MlDsaVariant }
+#[cfg(feature = "hal_v6")]
+enum_convert! { wire::keymint::MlKemVariant => keymint::MlKemVariant::MlKemVariant }
 enum_convert! { wire::keymint::PaddingMode => keymint::PaddingMode::PaddingMode }
 enum_convert! { wire::keymint::SecurityLevel => keymint::SecurityLevel::SecurityLevel }
 enum_convert! { wire::keymint::Tag => keymint::Tag::Tag }

@@ -109,11 +109,15 @@ pub(crate) fn tbs_certificate<'a>(
                     let variant = tag::get_mldsa_variant(chars)?;
                     (crypto::mldsa::variant_to_oid(variant), None)
                 }
+                keymint::Algorithm::MlKem => {
+                    let variant = tag::get_mlkem_variant(chars)?;
+                    (crypto::mlkem::variant_to_oid(variant), None)
+                }
                 alg => {
                     return Err(km_err!(
                         UnsupportedAlgorithm,
                         "unexpected algorithm for public key {alg:?}",
-                    ))
+                    ));
                 }
             }
         }
@@ -231,7 +235,7 @@ pub(crate) fn key_usage_extension_bits(params: &[KeyParam]) -> KeyUsage {
                     key_usage_bits |= KeyUsages::DataEncipherment;
                     key_usage_bits |= KeyUsages::KeyEncipherment;
                 }
-                KeyPurpose::WrapKey => {
+                KeyPurpose::WrapKey | KeyPurpose::Decapsulate => {
                     key_usage_bits |= KeyUsages::KeyEncipherment;
                 }
                 KeyPurpose::AgreeKey => {
@@ -325,7 +329,7 @@ pub(crate) fn attestation_extension<'a>(
                 return Err(km_err!(
                     InvalidTag,
                     "found characteristics for unexpected security level {l:?}",
-                ))
+                ));
             }
         }
     }
@@ -439,6 +443,7 @@ const AUTHORIZATION_LIST_TAGS: &[Tag] = &[
     Tag::MinMacLength,
     Tag::EcCurve,
     Tag::MlDsaVariant,
+    Tag::MlKemVariant,
     Tag::RsaPublicExponent,
     Tag::RsaOaepMgfDigest,
     Tag::RollbackResistance,
@@ -820,6 +825,9 @@ fn decode_value_from_bytes(
         Tag::MlDsaVariant => {
             key_param_from_asn1_integer!(MlDsaVariant, i32, tlv_bytes, key_params);
         }
+        Tag::MlKemVariant => {
+            key_param_from_asn1_integer!(MlKemVariant, i32, tlv_bytes, key_params);
+        }
         Tag::RsaPublicExponent => {
             key_param_from_asn1_integer_newtype!(
                 RsaPublicExponent,
@@ -1125,6 +1133,7 @@ impl EncodeValue for AuthorizationList<'_> {
             + asn1_len(asn1_integer!(self.auths, MinMacLength))?
             + asn1_len(asn1_integer!(self.auths, EcCurve))?
             + asn1_len(asn1_integer!(self.auths, MlDsaVariant))?
+            + asn1_len(asn1_integer!(self.auths, MlKemVariant))?
             + asn1_len(asn1_integer_newtype!(self.auths, RsaPublicExponent))?
             + asn1_len(asn1_set_of_integer!(self.auths, RsaOaepMgfDigest))?
             + asn1_len(asn1_null!(self.auths, RollbackResistance))?
@@ -1180,6 +1189,7 @@ impl EncodeValue for AuthorizationList<'_> {
         asn1_val(asn1_integer!(self.auths, MinMacLength), writer)?;
         asn1_val(asn1_integer!(self.auths, EcCurve), writer)?;
         asn1_val(asn1_integer!(self.auths, MlDsaVariant), writer)?;
+        asn1_val(asn1_integer!(self.auths, MlKemVariant), writer)?;
         asn1_val(asn1_integer_newtype!(self.auths, RsaPublicExponent), writer)?;
         asn1_val(asn1_set_of_integer!(self.auths, RsaOaepMgfDigest), writer)?;
         asn1_val(asn1_null!(self.auths, RollbackResistance), writer)?;
