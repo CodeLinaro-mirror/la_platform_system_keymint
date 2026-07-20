@@ -283,7 +283,6 @@ pub fn extract_key_gen_characteristics(
         Algorithm::Rsa => check_rsa_gen_params(params, sec_level),
         Algorithm::Ec => check_ec_gen_params(params, sec_level),
         Algorithm::MlDsa => check_mldsa_gen_params(params, sec_level),
-        Algorithm::MlKem => Err(km_err!(UnsupportedAlgorithm, "ML-KEM is unsupported")),
         Algorithm::Aes => check_aes_gen_params(params, sec_level),
         Algorithm::TripleDes => check_3des_gen_params(params),
         Algorithm::Hmac => check_hmac_gen_params(params, sec_level),
@@ -313,7 +312,6 @@ pub fn extract_key_import_characteristics(
         Algorithm::MlDsa => {
             check_mldsa_import_params(&*imp.mldsa, params, sec_level, key_format, key_data)
         }
-        Algorithm::MlKem => Err(km_err!(UnsupportedAlgorithm, "ML-KEM is unsupported")),
         Algorithm::Aes => {
             check_aes_import_params(&*imp.aes, params, sec_level, key_format, key_data)
         }
@@ -526,7 +524,7 @@ fn check_ec_gen_params(params: &[KeyParam], sec_level: SecurityLevel) -> Result<
                 IncompatiblePurpose,
                 "curve25519 keys with invalid purpose {:?}",
                 purpose
-            ));
+            ))
         }
         (EcCurve::P224, _) => KeyGenInfo::NistEc(ec::NistCurve::P224),
         (EcCurve::P256, _) => KeyGenInfo::NistEc(ec::NistCurve::P256),
@@ -604,7 +602,7 @@ fn check_ec_import_params(
                     return Err(km_err!(
                         ImportParameterMismatch,
                         "unexpected key type from EC import"
-                    ));
+                    ))
                 }
             };
             (key, curve)
@@ -680,7 +678,7 @@ fn check_ec_params(
                     "invalid curve ({:?}) / key size ({:?}) combination",
                     curve,
                     key_size
-                ));
+                ))
             }
         }
     }
@@ -751,16 +749,14 @@ fn check_mldsa_import_params(
                     return Err(km_err!(
                         ImportParameterMismatch,
                         "unexpected key type from ML-DSA import"
-                    ));
+                    ))
                 }
             };
             // If the ML-DSA variant was explicitly specified, it must match.
             if let Some(specified_variant) = specified_variant {
                 if *specified_variant != actual_variant {
-                    return Err(km_err!(
-                        ImportParameterMismatch,
-                        "imported ML-DSA key claimed {specified_variant:?} but is {actual_variant:?}"
-                    ));
+                    return Err(km_err!(ImportParameterMismatch,
+                                       "imported ML-DSA key claimed {specified_variant:?} but is {actual_variant:?}"));
                 }
             }
             // The variant must be populated in the key characteristics.
@@ -828,7 +824,7 @@ fn check_aes_gen_params(
                 UnsupportedKeySize,
                 "unsupported KEY_SIZE {:?} bits for AES",
                 key_size
-            ));
+            ))
         }
     };
 
