@@ -125,7 +125,7 @@ impl crate::KeyMintTa {
                         return Err(km_err!(
                             IncompatiblePurpose,
                             "invalid purpose {purpose:?} for AES key",
-                        ))
+                        ));
                     }
                 };
                 if caller_nonce.is_none() {
@@ -182,7 +182,7 @@ impl crate::KeyMintTa {
                         return Err(km_err!(
                             IncompatiblePurpose,
                             "invalid purpose {purpose:?} for DES key",
-                        ))
+                        ));
                     }
                 };
                 if caller_nonce.is_none() {
@@ -241,7 +241,7 @@ impl crate::KeyMintTa {
                             return Err(km_err!(
                                 IncompatiblePurpose,
                                 "invalid purpose {purpose:?} for HMAC key",
-                            ))
+                            ));
                         }
                     },
                 }
@@ -266,7 +266,7 @@ impl crate::KeyMintTa {
                         return Err(km_err!(
                             IncompatiblePurpose,
                             "invalid purpose {purpose:?} for RSA key",
-                        ))
+                        ));
                     }
                 },
             },
@@ -287,7 +287,7 @@ impl crate::KeyMintTa {
                         return Err(km_err!(
                             IncompatiblePurpose,
                             "invalid purpose {purpose:?} for EC key",
-                        ))
+                        ));
                     }
                 },
             },
@@ -304,7 +304,7 @@ impl crate::KeyMintTa {
                         return Err(km_err!(
                             IncompatiblePurpose,
                             "invalid purpose {purpose:?} for ML-DSA key",
-                        ))
+                        ));
                     }
                 },
             },
@@ -432,6 +432,7 @@ fn check_begin_params(
         Algorithm::Rsa => check_begin_rsa_params(chars, purpose, params),
         Algorithm::Ec => check_begin_ec_params(chars, purpose, params),
         Algorithm::MlDsa => check_begin_mldsa_params(purpose, params),
+        Algorithm::MlKem => todo!(),
         Algorithm::Aes => check_begin_aes_params(chars, params, nonce.map(|v| v.as_ref())),
         Algorithm::TripleDes => check_begin_3des_params(params, nonce.map(|v| v.as_ref())),
         Algorithm::Hmac => check_begin_hmac_params(chars, purpose, params),
@@ -578,7 +579,7 @@ fn check_begin_rsa_params(
                 "purpose {:?} incompatible with padding {:?}",
                 purpose,
                 padding
-            ))
+            ));
         }
     }
 
@@ -698,7 +699,7 @@ fn check_begin_aes_params(
                     IncompatiblePaddingMode,
                     "padding {:?} not valid for AES GCM/CTR",
                     padding
-                ))
+                ));
             }
         },
         BlockMode::Ecb | BlockMode::Cbc => match padding {
@@ -708,7 +709,7 @@ fn check_begin_aes_params(
                     IncompatiblePaddingMode,
                     "padding {:?} not valid for AES GCM/CTR",
                     padding
-                ))
+                ));
             }
         },
     }
@@ -724,7 +725,7 @@ fn check_begin_aes_params(
                     "invalid caller nonce len {} for {:?}",
                     nonce.len(),
                     bmode
-                ))
+                ));
             }
         }
     }
@@ -815,7 +816,11 @@ fn check_begin_3des_params(
     match bmode {
         BlockMode::Cbc | BlockMode::Ecb => {}
         _ => {
-            return Err(km_err!(UnsupportedBlockMode, "block mode {:?} not valid for 3-DES", bmode))
+            return Err(km_err!(
+                UnsupportedBlockMode,
+                "block mode {:?} not valid for 3-DES",
+                bmode
+            ));
         }
     }
 
@@ -828,7 +833,7 @@ fn check_begin_3des_params(
                     "invalid caller nonce len {} for {:?}",
                     nonce.len(),
                     bmode
-                ))
+                ));
             }
         }
     }
