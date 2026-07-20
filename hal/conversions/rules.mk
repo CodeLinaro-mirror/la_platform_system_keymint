@@ -28,7 +28,6 @@ MODULE_RUSTFLAGS += \
 	--cfg 'feature="hal_v3"' \
 	--cfg 'feature="hal_v4"' \
 	--cfg 'feature="hal_v5"' \
-	--cfg 'feature="hal_v6"' \
 
 MODULE_LIBRARY_DEPS += \
 	$(call FIND_CRATE,log) \
