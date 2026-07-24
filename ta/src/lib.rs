@@ -1085,18 +1085,26 @@ impl KeyMintTa {
 
     /// Deletes the key, or key pair, associated with the key blob.
     pub fn delete_key(&mut self, keyblob: &[u8]) -> Result<(), Error> {
-        // Parse the keyblob. It cannot be decrypted, because hidden parameters are not available
-        // (there is no `params` for them to arrive in).
-        if let Ok(keyblob::EncryptedKeyBlob::V1(encrypted_keyblob)) =
-            keyblob::EncryptedKeyBlob::new(keyblob)
-        {
-            // We have to trust that any secure deletion slot in the keyblob is valid, because the
-            // key can't be decrypted.
-            if let (Some(sdd_mgr), Some(slot)) =
-                (&mut self.dev.sdd_mgr, encrypted_keyblob.secure_deletion_slot)
-            {
-                if let Err(e) = sdd_mgr.delete_secret(slot) {
-                    error!("failed to delete secure deletion slot: {e:?}");
+        if keyblob::EncryptedKeyBlob::new(keyblob).is_ok() {
+            // Parsed keyblob - try to decrypt it to verify integrity. We don't have the hidden
+            // parameters, so we pass empty params.
+            //
+            // This means:
+            // - For keys without hidden parameters (the majority), decryption succeeds,
+            //   proving authenticity, the slot is safely deleted
+            // - For keys with hidden parameters, decryption fails. We ignore the slot to prevent
+            //   attacks where an attacker crafts a keyblob to delete arbitrary slots. This leaks
+            //   the secure deletion slot (an accepted security tradeoff)
+            match self.keyblob_parse_decrypt_backlevel(keyblob, &[]) {
+                Ok(result) => {
+                    if let (Some(sdd_mgr), Some(slot)) = (&mut self.dev.sdd_mgr, result.slot) {
+                        if let Err(e) = sdd_mgr.delete_secret(slot) {
+                            error!("failed to delete secure deletion slot: {e:?}");
+                        }
+                    }
+                }
+                Err(e) => {
+                    info!("failed to decrypt keyblob for deletion: {e:?}; secure deletion slot ignored");
                 }
             }
         } else {
