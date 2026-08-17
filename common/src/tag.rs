@@ -566,14 +566,13 @@ fn check_ec_import_params(
     key_format: KeyFormat,
     key_data: &[u8],
 ) -> Result<(Vec<KeyParam>, KeyMaterial), Error> {
-    // Curve25519 can be imported as PKCS8 or raw; all other curves must be PKCS8.
-    // If we need to disinguish between Ed25519 and X25519, we need to examine the purpose for the
-    // key -- look for `AgreeKey` as it cannot be combined with other purposes.
     let (key, curve) = match key_format {
+        // Raw key import (for supported curves) must specify the curve.
         KeyFormat::Raw if get_ec_curve(params)? == EcCurve::Curve25519 => {
-            // Raw key import must specify the curve (and the only valid option is Curve25519
-            // currently).
-            if primary_purpose(params)? == KeyPurpose::AgreeKey {
+            // To distinguish between Ed25519 and X25519, examine the key purpose: look for
+            // `AgreeKey` as it cannot be combined with other purposes and therefore identifies
+            // X25519.
+            if params.iter().any(|param| param == &KeyParam::Purpose(KeyPurpose::AgreeKey)) {
                 (ec.import_raw_x25519_key(key_data, params)?, EcCurve::Curve25519)
             } else {
                 (ec.import_raw_ed25519_key(key_data, params)?, EcCurve::Curve25519)
@@ -584,7 +583,8 @@ fn check_ec_import_params(
             let curve = match &key {
                 KeyMaterial::Ec(curve, CurveType::Nist, _) => *curve,
                 KeyMaterial::Ec(EcCurve::Curve25519, CurveType::EdDsa, _) => {
-                    if primary_purpose(params)? == KeyPurpose::AgreeKey {
+                    if params.iter().any(|param| param == &KeyParam::Purpose(KeyPurpose::AgreeKey))
+                    {
                         return Err(km_err!(
                             IncompatiblePurpose,
                             "can't use EdDSA key for key agreement"
@@ -593,8 +593,13 @@ fn check_ec_import_params(
                     EcCurve::Curve25519
                 }
                 KeyMaterial::Ec(EcCurve::Curve25519, CurveType::Xdh, _) => {
-                    if primary_purpose(params)? != KeyPurpose::AgreeKey {
-                        return Err(km_err!(IncompatiblePurpose, "can't use XDH key for signing"));
+                    if params.iter().any(
+                        |param| matches!(param, KeyParam::Purpose(p) if *p != KeyPurpose::AgreeKey),
+                    ) {
+                        return Err(km_err!(
+                            IncompatiblePurpose,
+                            "can only use XDH key for key agreement"
+                        ));
                     }
                     EcCurve::Curve25519
                 }
