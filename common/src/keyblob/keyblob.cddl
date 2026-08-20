@@ -212,6 +212,7 @@ Algorithm = &(
     Algorithm_Rsa: 1,
     Algorithm_Ec: 3,
     Algorithm_MlDsa: 4,
+    Algorithm_MlKem: 5,
     Algorithm_Aes: 32,
     Algorithm_TripleDes: 33,
     Algorithm_Hmac: 128,
