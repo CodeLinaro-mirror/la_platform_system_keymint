@@ -63,6 +63,8 @@ mod tests;
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyMintHalVersion {
+    /// V6 adds support for ML-KEM
+    V6 = 600,
     /// V5 removes support for destroying attestation IDs, and adds support for ML-DSA and IMEI
     /// reordering.
     V5 = 500,
@@ -77,7 +79,7 @@ pub enum KeyMintHalVersion {
 }
 
 /// Version code for current KeyMint.
-pub const KEYMINT_CURRENT_VERSION: KeyMintHalVersion = KeyMintHalVersion::V5;
+pub const KEYMINT_CURRENT_VERSION: KeyMintHalVersion = KeyMintHalVersion::V6;
 
 /// Default max number of parallel operations supported when running as TEE.
 const DEFAULT_MAX_TEE_OPERATIONS: usize = 16;
@@ -667,6 +669,7 @@ impl KeyMintTa {
             300 => KeyMintHalVersion::V3,
             400 => KeyMintHalVersion::V4,
             500 => KeyMintHalVersion::V5,
+            600 => KeyMintHalVersion::V6,
             _ => return Err(km_err!(InvalidArgument, "unsupported HAL version {}", aidl_version)),
         };
         if aidl_version == self.aidl_version {
@@ -779,7 +782,7 @@ impl KeyMintTa {
                 {
                     Ok(state) => state,
                     Err(e) => {
-                        return op_error_rsp(SetBootInfoRequest::CODE, ErrorKind::Cbor(e).into())
+                        return op_error_rsp(SetBootInfoRequest::CODE, ErrorKind::Cbor(e).into());
                     }
                 };
                 match self.set_boot_info(keymint::BootInfo {
@@ -1232,9 +1235,9 @@ impl KeyMintTa {
                         tag,
                         format!(
                             concat!(
-                            "attempt to set additional attestation info for: {:?}, but that tag",
-                            " already has a different value set: {:?}"
-                        ),
+                                "attempt to set additional attestation info for: {:?}, but that tag",
+                                " already has a different value set: {:?}"
+                            ),
                             param, value
                         ),
                     ));

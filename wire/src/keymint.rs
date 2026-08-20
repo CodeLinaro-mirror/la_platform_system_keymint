@@ -132,6 +132,7 @@ pub enum Algorithm {
     Rsa = 1,
     Ec = 3,
     MlDsa = 4,
+    MlKem = 5,
     Aes = 32,
     TripleDes = 33,
     Hmac = 128,
