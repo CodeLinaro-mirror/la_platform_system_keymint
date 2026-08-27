@@ -482,6 +482,11 @@ pub trait AccumulatingOperation: Send {
         None
     }
 
+    /// Minimum size of accumulated input.
+    fn min_input_size(&self) -> Option<usize> {
+        None
+    }
+
     /// Update operation with data.
     fn update(&mut self, data: &[u8]) -> Result<(), Error>;
 
