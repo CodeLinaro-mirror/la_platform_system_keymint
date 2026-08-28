@@ -27,7 +27,7 @@ use alloc::{
 use core::convert::{From, TryInto};
 use enumn::N;
 use kmr_derive::AsCborValue;
-use kmr_wire::keymint::{Algorithm, Digest, EcCurve, MlDsaVariant};
+use kmr_wire::keymint::{Algorithm, Digest, EcCurve, MlDsaVariant, MlKemVariant};
 use kmr_wire::{cbor, cbor_type_error, AsCborValue, CborError, KeySizeInBits, RsaExponent};
 use log::error;
 use spki::SubjectPublicKeyInfoRef;
@@ -38,6 +38,7 @@ pub mod des;
 pub mod ec;
 pub mod hmac;
 pub mod mldsa;
+pub mod mlkem;
 pub mod rsa;
 mod traits;
 pub use traits::*;
@@ -84,6 +85,8 @@ pub enum KeyGenInfo {
     X25519,
     /// Generate an ML-DSA keypair.
     MlDsa(MlDsaVariant),
+    /// Generate an ML-KEM keypair.
+    MlKem(MlKemVariant),
 }
 
 /// Type of elliptic curve.
@@ -134,6 +137,7 @@ opaque_from_key!(hmac::Key);
 opaque_from_key!(rsa::Key);
 opaque_from_key!(ec::Key);
 opaque_from_key!(mldsa::Key);
+opaque_from_key!(mlkem::Key);
 
 impl<T> From<OpaqueKeyMaterial> for OpaqueOr<T> {
     fn from(k: OpaqueKeyMaterial) -> Self {
@@ -157,6 +161,8 @@ pub enum KeyMaterial {
     Ec(EcCurve, CurveType, OpaqueOr<ec::Key>),
     /// ML-DSA asymmetric key.
     MlDsa(MlDsaVariant, OpaqueOr<mldsa::Key>),
+    /// ML-KEM asymmetric key.
+    MlKem(MlKemVariant, OpaqueOr<mlkem::Key>),
 }
 
 /// Macro that extracts the explicit key from an [`OpaqueOr`] wrapper.
@@ -176,7 +182,7 @@ impl KeyMaterial {
     pub fn is_asymmetric(&self) -> bool {
         match self {
             Self::Aes(_) | Self::TripleDes(_) | Self::Hmac(_) => false,
-            Self::Ec(_, _, _) | Self::Rsa(_) | Self::MlDsa(_, _) => true,
+            Self::Ec(_, _, _) | Self::Rsa(_) | Self::MlDsa(_, _) | Self::MlKem(_, _) => true,
         }
     }
 
@@ -205,6 +211,7 @@ impl KeyMaterial {
         ec: &dyn Ec,
         rsa: &dyn Rsa,
         mldsa: &dyn MlDsa,
+        mlkem: &dyn MlKem,
     ) -> Result<Option<SubjectPublicKeyInfoRef<'a>>, Error> {
         Ok(match self {
             Self::Rsa(key) => Some(key.subject_public_key_info(buf, rsa)?),
@@ -212,6 +219,7 @@ impl KeyMaterial {
                 Some(key.subject_public_key_info(buf, ec, curve, curve_type)?)
             }
             Self::MlDsa(variant, key) => Some(key.subject_public_key_info(buf, *variant, mldsa)?),
+            Self::MlKem(variant, key) => Some(key.subject_public_key_info(buf, *variant, mlkem)?),
             _ => None,
         })
     }
@@ -232,6 +240,7 @@ impl core::fmt::Debug for KeyMaterial {
             Self::Rsa(_) => f.write_str("Rsa(...)"),
             Self::Ec(c, _, _) => f.write_fmt(format_args!("Ec({c:?}, ...)")),
             Self::MlDsa(v, _) => f.write_fmt(format_args!("MlDsa({v:?}, ...)")),
+            Self::MlKem(v, _) => f.write_fmt(format_args!("MlKem({v:?}, ...)")),
         }
     }
 }
@@ -356,6 +365,27 @@ impl AsCborValue for KeyMaterial {
                     Ok(Self::MlDsa(variant, key.into()))
                 }
             }
+            x if x == Algorithm::MlKem as i32 => {
+                let (variant_val, raw_key_val) = match raw_key_value {
+                    cbor::value::Value::Array(a) if a.len() == 2 => (a[0].clone(), a[1].clone()),
+                    _ => return cbor_type_error(&raw_key_value, "arr len 2"),
+                };
+                let variant = MlKemVariant::from_cbor_value(variant_val)?;
+                let raw_key = <Vec<u8>>::from_cbor_value(raw_key_val)?;
+                if opaque {
+                    Ok(Self::MlKem(variant, OpaqueKeyMaterial(raw_key).into()))
+                } else {
+                    let key = match variant {
+                        MlKemVariant::MlKem768 => mlkem::Key::MlKem768(
+                            raw_key.try_into().map_err(|_| CborError::InvalidValue)?,
+                        ),
+                        MlKemVariant::MlKem1024 => mlkem::Key::MlKem1024(
+                            raw_key.try_into().map_err(|_| CborError::InvalidValue)?,
+                        ),
+                    };
+                    Ok(Self::MlKem(variant, key.into()))
+                }
+            }
             _ => Err(CborError::UnexpectedItem("unknown enum", "algo enum")),
         }
     }
@@ -402,6 +432,18 @@ impl AsCborValue for KeyMaterial {
             .map_err(cbor_alloc_err)?,
             Self::MlDsa(variant, OpaqueOr::Opaque(OpaqueKeyMaterial(k))) => vec_try![
                 cbor::value::Value::Integer((Algorithm::MlDsa as i32).into()),
+                cbor::value::Value::Bool(true),
+                cbor::value::Value::Array(
+                    vec_try![
+                        cbor::value::Value::Integer((variant as i32).into()),
+                        cbor::value::Value::Bytes(try_to_vec(&k)?),
+                    ]
+                    .map_err(cbor_alloc_err)?
+                ),
+            ]
+            .map_err(cbor_alloc_err)?,
+            Self::MlKem(variant, OpaqueOr::Opaque(OpaqueKeyMaterial(k))) => vec_try![
+                cbor::value::Value::Integer((Algorithm::MlKem as i32).into()),
                 cbor::value::Value::Bool(true),
                 cbor::value::Value::Array(
                     vec_try![
@@ -467,6 +509,18 @@ impl AsCborValue for KeyMaterial {
                 ),
             ]
             .map_err(cbor_alloc_err)?,
+            Self::MlKem(variant, OpaqueOr::Explicit(k)) => vec_try![
+                cbor::value::Value::Integer((Algorithm::MlKem as i32).into()),
+                cbor::value::Value::Bool(false),
+                cbor::value::Value::Array(
+                    vec_try![
+                        cbor::value::Value::Integer((variant as i32).into()),
+                        cbor::value::Value::Bytes(k.private_key_bytes().to_vec()),
+                    ]
+                    .map_err(cbor_alloc_err)?
+                ),
+            ]
+            .map_err(cbor_alloc_err)?,
         }))
     }
 
@@ -491,6 +545,8 @@ impl AsCborValue for KeyMaterial {
   [{}, bool, [EcCurve, CurveType, bstr]], ; {}
   ; An explicit ML-DSA key is the 32-byte seed value.
   [{}, bool, [MlDsaVariant, bstr]], ; {}
+  ; An explicit ML-KEM key is the 64-byte seed value.
+  [{}, bool, [MlKemVariant, bstr]], ; {}
 )",
             Algorithm::Aes as i32,
             "Algorithm_Aes",
@@ -504,6 +560,8 @@ impl AsCborValue for KeyMaterial {
             "Algorithm_Ec",
             Algorithm::MlDsa as i32,
             "Algorithm_MlDsa",
+            Algorithm::MlKem as i32,
+            "Algorithm_MlKem",
         ))
     }
 }

@@ -50,6 +50,7 @@ pub(crate) enum CryptoOperation {
     EcAgree(Box<dyn AccumulatingOperation>),
     EcSign(Box<dyn AccumulatingOperation>),
     MlDsaSign(Box<dyn AccumulatingOperation>),
+    MlKemDecapsulate(Box<dyn AccumulatingOperation>),
 }
 
 /// Current state of an operation.
@@ -78,18 +79,37 @@ pub(crate) struct Operation {
 }
 
 impl Operation {
-    /// Check whether `len` additional bytes of data can be accommodated by the `Operation`.
-    fn check_size(&mut self, len: usize) -> Result<(), Error> {
-        self.input_size += len;
-        let max_size = match &self.crypto_op {
+    fn get_bounds(&self) -> (Option<usize>, Option<usize>) {
+        match &self.crypto_op {
             CryptoOperation::HmacSign(op, _)
             | CryptoOperation::HmacVerify(op, _)
             | CryptoOperation::RsaDecrypt(op)
             | CryptoOperation::RsaSign(op)
             | CryptoOperation::EcAgree(op)
-            | CryptoOperation::EcSign(op) => op.max_input_size(),
-            _ => None,
-        };
+            | CryptoOperation::EcSign(op)
+            | CryptoOperation::MlDsaSign(op)
+            | CryptoOperation::MlKemDecapsulate(op) => (op.min_input_size(), op.max_input_size()),
+            CryptoOperation::Aes(_) | CryptoOperation::AesGcm(_) | CryptoOperation::Des(_) => {
+                (None, None)
+            }
+        }
+    }
+
+    /// Check whether the accumulated input size satisfies size requirements after adding `len`
+    /// additional bytes.
+    fn check_size(&mut self, len: usize, check_min: bool) -> Result<(), Error> {
+        self.input_size += len;
+        let (min_size, max_size) = self.get_bounds();
+        if check_min {
+            if let Some(min_size) = min_size {
+                if self.input_size < min_size {
+                    return Err(km_err!(
+                        InvalidInputLength,
+                        "insufficient input accumulated for operation"
+                    ));
+                }
+            }
+        }
         if let Some(max_size) = max_size {
             if self.input_size > max_size {
                 return Err(km_err!(
@@ -216,7 +236,7 @@ impl crate::KeyMintTa {
                 trusted_conf_data.try_extend_from_slice(data)?;
             }
             op.aad_allowed = false;
-            op.check_size(data.len())?;
+            op.check_size(data.len(), false)?;
             match &mut op.crypto_op {
                 CryptoOperation::Aes(op) => op.update(data),
                 CryptoOperation::AesGcm(op) => op.update(data),
@@ -242,6 +262,10 @@ impl crate::KeyMintTa {
                     Ok(Vec::new())
                 }
                 CryptoOperation::MlDsaSign(op) => {
+                    op.update(data)?;
+                    Ok(Vec::new())
+                }
+                CryptoOperation::MlKemDecapsulate(op) => {
                     op.update(data)?;
                     Ok(Vec::new())
                 }
@@ -285,7 +309,7 @@ impl crate::KeyMintTa {
             trusted_conf_data.try_extend_from_slice(data)?;
         }
 
-        op.check_size(data.map_or(0, |v| v.len()))?;
+        op.check_size(data.map_or(0, |v| v.len()), true)?;
         let result = match op.crypto_op {
             CryptoOperation::Aes(mut op) => {
                 let mut result = if let Some(data) = data { op.update(data)? } else { Vec::new() };
@@ -357,6 +381,12 @@ impl crate::KeyMintTa {
                 op.finish()
             }
             CryptoOperation::MlDsaSign(mut op) => {
+                if let Some(data) = data {
+                    op.update(data)?;
+                };
+                op.finish()
+            }
+            CryptoOperation::MlKemDecapsulate(mut op) => {
                 if let Some(data) = data {
                     op.update(data)?;
                 };
@@ -592,5 +622,157 @@ impl crate::KeyMintTa {
         } else {
             Ok(false)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::boxed::Box;
+    use kmr_common::ErrorKind;
+    use kmr_wire::keymint::ErrorCode;
+
+    struct TestOp {
+        min: Option<usize>,
+        max: Option<usize>,
+    }
+
+    impl AccumulatingOperation for TestOp {
+        fn min_input_size(&self) -> Option<usize> {
+            self.min
+        }
+        fn max_input_size(&self) -> Option<usize> {
+            self.max
+        }
+        fn update(&mut self, _data: &[u8]) -> Result<(), Error> {
+            Ok(())
+        }
+        fn finish(self: Box<Self>) -> Result<Vec<u8>, Error> {
+            Ok(Vec::new())
+        }
+    }
+
+    struct TestEmitOp;
+
+    impl EmittingOperation for TestEmitOp {
+        fn update(&mut self, _data: &[u8]) -> Result<Vec<u8>, Error> {
+            Ok(Vec::new())
+        }
+        fn finish(self: Box<Self>) -> Result<Vec<u8>, Error> {
+            Ok(Vec::new())
+        }
+    }
+
+    impl AadOperation for TestEmitOp {
+        fn update_aad(&mut self, _aad: &[u8]) -> Result<(), Error> {
+            Ok(())
+        }
+    }
+
+    fn test_op(crypto_op: CryptoOperation, input_size: usize) -> Operation {
+        Operation {
+            handle: OpHandle(1),
+            aad_allowed: false,
+            slot_to_delete: None,
+            trusted_conf_data: None,
+            auth_info: None,
+            crypto_op,
+            input_size,
+        }
+    }
+
+    #[test]
+    fn test_check_size_bounds() {
+        let mut op =
+            test_op(CryptoOperation::RsaSign(Box::new(TestOp { min: Some(5), max: Some(10) })), 5);
+        assert!(op.check_size(3, false).is_ok());
+        let err = op.check_size(3, false).unwrap_err();
+        assert!(matches!(err.kind(), ErrorKind::Hal(ErrorCode::InvalidInputLength, _)));
+    }
+
+    #[test]
+    fn test_check_total_size_bounds() {
+        let mut op =
+            test_op(CryptoOperation::RsaSign(Box::new(TestOp { min: Some(5), max: Some(10) })), 5);
+        assert!(op.check_size(0, true).is_ok());
+        let mut op =
+            test_op(CryptoOperation::RsaSign(Box::new(TestOp { min: Some(5), max: Some(10) })), 5);
+        assert!(op.check_size(2, true).is_ok());
+
+        let mut op =
+            test_op(CryptoOperation::RsaSign(Box::new(TestOp { min: Some(5), max: Some(10) })), 2);
+        let err = op.check_size(2, true).unwrap_err();
+        assert!(matches!(err.kind(), ErrorKind::Hal(ErrorCode::InvalidInputLength, _)));
+
+        let mut op =
+            test_op(CryptoOperation::RsaSign(Box::new(TestOp { min: Some(5), max: Some(10) })), 5);
+        let err = op.check_size(6, true).unwrap_err();
+        assert!(matches!(err.kind(), ErrorKind::Hal(ErrorCode::InvalidInputLength, _)));
+    }
+
+    #[test]
+    fn test_check_total_size_operation_variants() {
+        // Accumulating variants with min/max bounds:
+        let mut op = test_op(
+            CryptoOperation::MlDsaSign(Box::new(TestOp { min: Some(8), max: Some(16) })),
+            7,
+        );
+        assert!(matches!(
+            op.check_size(0, true).unwrap_err().kind(),
+            ErrorKind::Hal(ErrorCode::InvalidInputLength, _)
+        ));
+
+        let mut op = test_op(
+            CryptoOperation::HmacSign(Box::new(TestOp { min: Some(8), max: Some(16) }), 32),
+            8,
+        );
+        assert!(op.check_size(0, true).is_ok());
+
+        let mut op = test_op(
+            CryptoOperation::HmacVerify(Box::new(TestOp { min: Some(8), max: Some(16) }), 0..32),
+            8,
+        );
+        assert!(op.check_size(0, true).is_ok());
+
+        let mut op =
+            test_op(CryptoOperation::EcAgree(Box::new(TestOp { min: Some(8), max: Some(16) })), 8);
+        assert!(op.check_size(0, true).is_ok());
+
+        let mut op =
+            test_op(CryptoOperation::EcSign(Box::new(TestOp { min: Some(8), max: Some(16) })), 8);
+        assert!(op.check_size(0, true).is_ok());
+
+        let mut op = test_op(
+            CryptoOperation::RsaDecrypt(Box::new(TestOp { min: Some(8), max: Some(16) })),
+            8,
+        );
+        assert!(op.check_size(0, true).is_ok());
+
+        // Symmetric / emitting variants:
+        let mut op = test_op(CryptoOperation::Aes(Box::new(TestEmitOp)), 100);
+        assert!(op.check_size(0, true).is_ok());
+
+        let mut op = test_op(CryptoOperation::AesGcm(Box::new(TestEmitOp)), 100);
+        assert!(op.check_size(0, true).is_ok());
+
+        let mut op = test_op(CryptoOperation::Des(Box::new(TestEmitOp)), 100);
+        assert!(op.check_size(0, true).is_ok());
+    }
+
+    #[test]
+    fn test_accumulating_operation_min_input_size_default() {
+        struct DefaultOp;
+        impl AccumulatingOperation for DefaultOp {
+            fn update(&mut self, _data: &[u8]) -> Result<(), Error> {
+                Ok(())
+            }
+            fn finish(self: Box<Self>) -> Result<Vec<u8>, Error> {
+                Ok(Vec::new())
+            }
+        }
+
+        let op = DefaultOp;
+        assert_eq!(op.min_input_size(), None);
+        assert_eq!(op.max_input_size(), None);
     }
 }

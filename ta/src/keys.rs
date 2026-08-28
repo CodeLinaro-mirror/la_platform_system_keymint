@@ -323,6 +323,9 @@ impl crate::KeyMintTa {
             crypto::KeyGenInfo::MlDsa(variant) => {
                 self.imp.mldsa.generate_key(&mut *self.imp.rng, variant, params)?
             }
+            crypto::KeyGenInfo::MlKem(variant) => {
+                self.imp.mlkem.generate_key(&mut *self.imp.rng, variant, params)?
+            }
         };
         Ok((key_material, chars))
     }
@@ -392,6 +395,7 @@ impl crate::KeyMintTa {
             &*self.imp.ec,
             &*self.imp.rsa,
             &*self.imp.mldsa,
+            &*self.imp.mlkem,
         )? {
             // Asymmetric keys return the public key inside an X.509 certificate.
             // Need to determine:
@@ -446,7 +450,7 @@ impl crate::KeyMintTa {
                             return Err(km_err!(
                                 InvalidArgument,
                                 "device unique attestation supported only by Strongbox TA"
-                            ))
+                            ));
                         }
                     };
                     // Depending on what's going to be signed, allow the implementation to switch
@@ -455,6 +459,7 @@ impl crate::KeyMintTa {
                         crypto::KeyMaterial::Rsa(_) => device::SigningAlgorithm::Rsa,
                         crypto::KeyMaterial::Ec(_, _, _) => device::SigningAlgorithm::Ec,
                         crypto::KeyMaterial::MlDsa(_, _) => device::SigningAlgorithm::Ec,
+                        crypto::KeyMaterial::MlKem(_, _) => device::SigningAlgorithm::Ec,
                         _ => return Err(km_err!(InvalidArgument, "unexpected key type!")),
                     };
 
@@ -634,7 +639,7 @@ impl crate::KeyMintTa {
                     InvalidMacLength,
                     "want 12-16 byte tag for AES-GCM not {} bytes",
                     v
-                ))
+                ));
             }
         };
 
