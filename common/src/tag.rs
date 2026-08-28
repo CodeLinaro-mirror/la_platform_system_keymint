@@ -23,8 +23,8 @@ use alloc::vec::Vec;
 use kmr_wire::{
     keymint::{
         Algorithm, BlockMode, Digest, EcCurve, ErrorCode, KeyCharacteristics, KeyFormat, KeyParam,
-        KeyPurpose, MlDsaVariant, PaddingMode, SecurityLevel, Tag, DEFAULT_CERT_SERIAL,
-        DEFAULT_CERT_SUBJECT,
+        KeyPurpose, MlDsaVariant, MlKemVariant, PaddingMode, SecurityLevel, Tag,
+        DEFAULT_CERT_SERIAL, DEFAULT_CERT_SUBJECT,
     },
     KeySizeInBits,
 };
@@ -211,6 +211,11 @@ pub fn get_mldsa_variant(params: &[KeyParam]) -> Result<MlDsaVariant, Error> {
     get_tag_value!(params, MlDsaVariant, ErrorCode::UnsupportedMlDsaVariant)
 }
 
+/// Get the configured ML-KEM variant from a set of parameters.
+pub fn get_mlkem_variant(params: &[KeyParam]) -> Result<MlKemVariant, Error> {
+    get_tag_value!(params, MlKemVariant, ErrorCode::UnsupportedMlKemVariant)
+}
+
 /// Get the configured MGF digest from a set of parameters.  If no MGF digest is specified,
 /// a default value of SHA1 is returned.
 pub fn get_mgf_digest(params: &[KeyParam]) -> Result<Digest, Error> {
@@ -283,7 +288,7 @@ pub fn extract_key_gen_characteristics(
         Algorithm::Rsa => check_rsa_gen_params(params, sec_level),
         Algorithm::Ec => check_ec_gen_params(params, sec_level),
         Algorithm::MlDsa => check_mldsa_gen_params(params, sec_level),
-        Algorithm::MlKem => Err(km_err!(UnsupportedAlgorithm, "ML-KEM is unsupported")),
+        Algorithm::MlKem => check_mlkem_gen_params(params, sec_level),
         Algorithm::Aes => check_aes_gen_params(params, sec_level),
         Algorithm::TripleDes => check_3des_gen_params(params),
         Algorithm::Hmac => check_hmac_gen_params(params, sec_level),
@@ -313,7 +318,9 @@ pub fn extract_key_import_characteristics(
         Algorithm::MlDsa => {
             check_mldsa_import_params(&*imp.mldsa, params, sec_level, key_format, key_data)
         }
-        Algorithm::MlKem => Err(km_err!(UnsupportedAlgorithm, "ML-KEM is unsupported")),
+        Algorithm::MlKem => {
+            check_mlkem_import_params(&*imp.mlkem, params, sec_level, key_format, key_data)
+        }
         Algorithm::Aes => {
             check_aes_import_params(&*imp.aes, params, sec_level, key_format, key_data)
         }
@@ -357,9 +364,11 @@ fn extract_key_characteristics(
         }
 
         match param {
-            // ML-DSA keys should not have key size parameter since it's not
+            // ML-DSA and ML-KEM keys should not have key size parameter since it's not
             // used and should not appear as a key authorization.
-            KeyParam::KeySize(_) if algorithm == Algorithm::MlDsa => {
+            KeyParam::KeySize(_)
+                if algorithm == Algorithm::MlDsa || algorithm == Algorithm::MlKem =>
+            {
                 continue;
             }
             // UsageCountLimit is peculiar. If its value is > 1, it should be
@@ -496,7 +505,7 @@ fn check_rsa_params(params: &[KeyParam]) -> Result<(), Error> {
                 }
                 KeyPurpose::AttestKey => seen_attest = true,
                 KeyPurpose::Verify | KeyPurpose::Encrypt => {} // public key operations
-                KeyPurpose::AgreeKey => {
+                KeyPurpose::AgreeKey | KeyPurpose::Decapsulate => {
                     warn!("Generating RSA key with invalid purpose {purpose:?}")
                 }
             }
@@ -546,6 +555,17 @@ fn check_mldsa_gen_params(
 
     check_mldsa_params(params, sec_level)?;
     Ok(KeyGenInfo::MlDsa(variant))
+}
+
+/// Check ML-KEM key generation parameter validity.
+fn check_mlkem_gen_params(
+    params: &[KeyParam],
+    sec_level: SecurityLevel,
+) -> Result<KeyGenInfo, Error> {
+    // For key generation, the variant must be explicitly specified.
+    let variant = get_mlkem_variant(params)?;
+    check_mlkem_params(params, sec_level)?;
+    Ok(KeyGenInfo::MlKem(variant))
 }
 
 /// Find the first purpose value in the parameters.
@@ -784,6 +804,59 @@ fn check_mldsa_import_params(
     Ok((deduced_chars, key))
 }
 
+/// Check ML-KEM key import parameter validity. Return the key material along with any key generation
+/// parameters that have been deduced from the key material (but which are not present in the input
+/// key parameters).
+fn check_mlkem_import_params(
+    mlkem: &dyn MlKem,
+    params: &[KeyParam],
+    sec_level: SecurityLevel,
+    key_format: KeyFormat,
+    key_data: &[u8],
+) -> Result<(Vec<KeyParam>, KeyMaterial), Error> {
+    let specified_variant = get_opt_tag_value!(params, MlKemVariant)?;
+    let mut deduced_chars = Vec::new();
+    let key = match key_format {
+        KeyFormat::Raw => {
+            let Some(variant) = specified_variant else {
+                return Err(km_err!(InvalidArgument, "missing MlKemVariant"));
+            };
+            mlkem.import_raw_key(key_data, *variant, params)?
+        }
+        KeyFormat::Pkcs8 => {
+            let key = mlkem.import_pkcs8_key(key_data, params)?;
+            let KeyMaterial::MlKem(v @ (MlKemVariant::MlKem768 | MlKemVariant::MlKem1024), ..) =
+                &key
+            else {
+                return Err(km_err!(
+                    ImportParameterMismatch,
+                    "imported ML-KEM key mismatch or unexpected type"
+                ));
+            };
+            if let Some(specified) = &specified_variant {
+                if specified != &v {
+                    return Err(km_err!(
+                        ImportParameterMismatch,
+                        "imported ML-KEM key claimed variant {specified:?} but is {v:?}"
+                    ));
+                }
+            } else {
+                deduced_chars.try_push(KeyParam::MlKemVariant(*v))?;
+            }
+            key
+        }
+        _ => {
+            return Err(km_err!(
+                UnsupportedKeyFormat,
+                "unsupported import format {key_format:?}, expect RAW or PKCS8",
+            ));
+        }
+    };
+
+    check_mlkem_params(params, sec_level)?;
+    Ok((deduced_chars, key))
+}
+
 /// Check the parameter validity for an ML-DSA key that is about to be generated or imported.
 fn check_mldsa_params(params: &[KeyParam], sec_level: SecurityLevel) -> Result<(), Error> {
     if sec_level == SecurityLevel::Strongbox {
@@ -811,6 +884,41 @@ fn check_mldsa_params(params: &[KeyParam], sec_level: SecurityLevel) -> Result<(
         ));
     }
 
+    Ok(())
+}
+
+/// Check the parameter validity for an ML-KEM key that is about to be generated or imported.
+fn check_mlkem_params(params: &[KeyParam], sec_level: SecurityLevel) -> Result<(), Error> {
+    if sec_level == SecurityLevel::Strongbox {
+        return Err(km_err!(UnsupportedAlgorithm, "ML-KEM not supported for StrongBox"));
+    }
+
+    // Reject unsupported tags early
+    params.iter().try_for_each(|param| match param {
+        KeyParam::BlockMode(_)
+        | KeyParam::MacLength(_)
+        | KeyParam::MinMacLength(_)
+        | KeyParam::CallerNonce
+        | KeyParam::Padding(_)
+        | KeyParam::Digest(_)
+        | KeyParam::RsaOaepMgfDigest(_)
+        | KeyParam::EcCurve(_)
+        | KeyParam::RsaPublicExponent(_) => {
+            Err(km_err!(UnsupportedTag, "tag {:?} not supported for ML-KEM", param.tag()))
+        }
+        _ => Ok(()),
+    })?;
+
+    for param in params {
+        let KeyParam::Purpose(purpose) = param else { continue };
+        if *purpose != KeyPurpose::Decapsulate {
+            return Err(km_err!(
+                IncompatiblePurpose,
+                "unsupported purpose {:?} for ML-KEM",
+                purpose
+            ));
+        }
+    }
     Ok(())
 }
 

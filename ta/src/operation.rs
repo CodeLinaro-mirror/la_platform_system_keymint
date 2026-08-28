@@ -50,6 +50,7 @@ pub(crate) enum CryptoOperation {
     EcAgree(Box<dyn AccumulatingOperation>),
     EcSign(Box<dyn AccumulatingOperation>),
     MlDsaSign(Box<dyn AccumulatingOperation>),
+    MlKemDecapsulate(Box<dyn AccumulatingOperation>),
 }
 
 /// Current state of an operation.
@@ -86,7 +87,8 @@ impl Operation {
             | CryptoOperation::RsaSign(op)
             | CryptoOperation::EcAgree(op)
             | CryptoOperation::EcSign(op)
-            | CryptoOperation::MlDsaSign(op) => (op.min_input_size(), op.max_input_size()),
+            | CryptoOperation::MlDsaSign(op)
+            | CryptoOperation::MlKemDecapsulate(op) => (op.min_input_size(), op.max_input_size()),
             CryptoOperation::Aes(_) | CryptoOperation::AesGcm(_) | CryptoOperation::Des(_) => {
                 (None, None)
             }
@@ -263,6 +265,10 @@ impl crate::KeyMintTa {
                     op.update(data)?;
                     Ok(Vec::new())
                 }
+                CryptoOperation::MlKemDecapsulate(op) => {
+                    op.update(data)?;
+                    Ok(Vec::new())
+                }
             }
         })
     }
@@ -375,6 +381,12 @@ impl crate::KeyMintTa {
                 op.finish()
             }
             CryptoOperation::MlDsaSign(mut op) => {
+                if let Some(data) = data {
+                    op.update(data)?;
+                };
+                op.finish()
+            }
+            CryptoOperation::MlKemDecapsulate(mut op) => {
                 if let Some(data) = data {
                     op.update(data)?;
                 };

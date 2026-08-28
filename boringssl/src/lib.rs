@@ -38,6 +38,8 @@ pub mod eq;
 pub mod hmac;
 #[cfg(soong)]
 pub mod mldsa;
+#[cfg(soong)]
+pub mod mlkem;
 pub mod rng;
 pub mod rsa;
 pub mod sha256;
@@ -72,6 +74,7 @@ pub fn implementation(
         hkdf: Box::new(hmac::BoringHmac),
         sha256: Box::new(sha256::BoringSha256),
         mldsa: Box::new(mldsa::BoringMlDsa),
+        mlkem: Box::new(mlkem::BoringMlKem),
     }
 }
 

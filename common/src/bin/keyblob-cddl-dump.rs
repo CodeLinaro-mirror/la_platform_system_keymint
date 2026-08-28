@@ -128,6 +128,7 @@ fn main() {
     schema.add(keymint::KeyPurpose::Sign);
     schema.add(keymint::HardwareAuthenticatorType::Fingerprint);
     schema.add(keymint::MlDsaVariant::MlDsa65);
+    schema.add(keymint::MlKemVariant::MlKem768);
     schema.add(keymint::PaddingMode::None);
 
     schema.add(keymint::DateTime { ms_since_epoch: 22_593_600_000 });
@@ -135,7 +136,7 @@ fn main() {
     schema.add(kmr_wire::RsaExponent(65537));
 
     println!(
-   "; encrypted_key_material is AES-GCM encrypted with:\n\
+        "; encrypted_key_material is AES-GCM encrypted with:\n\
     ; - key derived as described below\n\
     ; - plaintext is the CBOR-serialization of `KeyMaterial`\n\
     ; - nonce value is fixed, all zeroes\n\

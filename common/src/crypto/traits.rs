@@ -17,7 +17,7 @@ use super::*;
 use crate::{crypto::ec::Key, der_err, explicit, keyblob, vec_try, Error};
 use alloc::{boxed::Box, vec::Vec};
 use der::Decode;
-use kmr_wire::{keymint, keymint::Digest, KeySizeInBits, RsaExponent};
+use kmr_wire::{keymint, keymint::Digest, keymint::MlKemVariant, KeySizeInBits, RsaExponent};
 use log::{error, warn};
 
 /// Combined collection of trait implementations that must be provided.
@@ -58,6 +58,9 @@ pub struct Implementation {
 
     /// ML-DSA implementation.
     pub mldsa: Box<dyn MlDsa>,
+
+    /// ML-KEM implementation.
+    pub mlkem: Box<dyn MlKem>,
 }
 
 /// Abstraction of a random number generator that is cryptographically secure
@@ -459,6 +462,53 @@ pub trait MlDsa: Send {
     ) -> Result<Box<dyn AccumulatingOperation>, Error>;
 }
 
+/// Abstraction of ML-KEM functionality.
+pub trait MlKem: Send {
+    /// Generate an ML-KEM key.
+    fn generate_key(
+        &self,
+        rng: &mut dyn Rng,
+        variant: MlKemVariant,
+        _params: &[keymint::KeyParam],
+    ) -> Result<KeyMaterial, Error> {
+        let mut key = [0; mlkem::SEED_SIZE];
+        rng.fill_bytes(&mut key[..]);
+        let key = match variant {
+            MlKemVariant::MlKem768 => mlkem::Key::MlKem768(key),
+            MlKemVariant::MlKem1024 => mlkem::Key::MlKem1024(key),
+        };
+        Ok(KeyMaterial::MlKem(variant, key.into()))
+    }
+
+    /// Import an ML-KEM key in raw format.
+    fn import_raw_key(
+        &self,
+        data: &[u8],
+        variant: MlKemVariant,
+        _params: &[keymint::KeyParam],
+    ) -> Result<KeyMaterial, Error> {
+        mlkem::import_raw_key(data, variant)
+    }
+
+    /// Import an ML-KEM key in PKCS#8 format.
+    fn import_pkcs8_key(
+        &self,
+        data: &[u8],
+        _params: &[keymint::KeyParam],
+    ) -> Result<KeyMaterial, Error> {
+        mlkem::import_pkcs8_key(data)
+    }
+
+    /// Return the public key data that corresponds to the provided private `key`.
+    fn subject_public_key(&self, key: &OpaqueOr<mlkem::Key>) -> Result<Vec<u8>, Error>;
+
+    /// Create an ML-KEM decapsulation operation.
+    fn begin_decapsulate(
+        &self,
+        key: OpaqueOr<mlkem::Key>,
+    ) -> Result<Box<dyn AccumulatingOperation>, Error>;
+}
+
 /// Abstraction of an in-progress operation that emits data as it progresses.
 pub trait EmittingOperation: Send {
     /// Update operation with data.
@@ -771,6 +821,21 @@ impl MlDsa for NoOpMlDsa {
     fn begin_sign(
         &self,
         _key: OpaqueOr<mldsa::Key>,
+    ) -> Result<Box<dyn AccumulatingOperation>, Error> {
+        unimpl!();
+    }
+}
+
+/// Stub implementation of [`MlKem`].
+pub struct NoOpMlKem;
+impl MlKem for NoOpMlKem {
+    fn subject_public_key(&self, _key: &OpaqueOr<mlkem::Key>) -> Result<Vec<u8>, Error> {
+        unimpl!();
+    }
+
+    fn begin_decapsulate(
+        &self,
+        _key: OpaqueOr<mlkem::Key>,
     ) -> Result<Box<dyn AccumulatingOperation>, Error> {
         unimpl!();
     }

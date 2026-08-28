@@ -194,6 +194,15 @@ pub enum MlDsaVariant {
 }
 try_from_n!(MlDsaVariant);
 
+// Only for >= v6 of the HAL
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, AsCborValue, N)]
+#[repr(i32)]
+pub enum MlKemVariant {
+    MlKem768 = 1,
+    MlKem1024 = 2,
+}
+try_from_n!(MlKemVariant);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, AsCborValue, N)]
 #[repr(i32)]
 pub enum ErrorCode {
@@ -283,6 +292,7 @@ pub enum ErrorCode {
     HardwareNotYetAvailable = -85,
     ModuleHashAlreadySet = -86,
     UnsupportedMlDsaVariant = -87,
+    UnsupportedMlKemVariant = -88,
     Unimplemented = -100,
     VersionMismatch = -101,
     UnknownError = -1000,
@@ -367,6 +377,7 @@ pub enum KeyParam {
     MinMacLength(u32),
     EcCurve(EcCurve),
     MlDsaVariant(MlDsaVariant), // Only for >= v5 of the HAL
+    MlKemVariant(MlKemVariant), // Only for >= v6 of the HAL
     RsaPublicExponent(RsaExponent),
     IncludeUniqueId,
     RsaOaepMgfDigest(Digest),
@@ -429,6 +440,7 @@ impl KeyParam {
             KeyParam::Digest(_) => Tag::Digest,
             KeyParam::EcCurve(_) => Tag::EcCurve,
             KeyParam::MlDsaVariant(_) => Tag::MlDsaVariant, // Only for >= v5 of the HAL
+            KeyParam::MlKemVariant(_) => Tag::MlKemVariant, // Only for >= v6 of the HAL
             KeyParam::Origin(_) => Tag::Origin,
             KeyParam::Purpose(_) => Tag::Purpose,
             KeyParam::KeySize(_) => Tag::KeySize,
@@ -520,6 +532,7 @@ impl crate::AsCborValue for KeyParam {
             Tag::Digest => KeyParam::Digest(<Digest>::from_cbor_value(raw)?),
             Tag::EcCurve => KeyParam::EcCurve(<EcCurve>::from_cbor_value(raw)?),
             Tag::MlDsaVariant => KeyParam::MlDsaVariant(<MlDsaVariant>::from_cbor_value(raw)?),
+            Tag::MlKemVariant => KeyParam::MlKemVariant(<MlKemVariant>::from_cbor_value(raw)?),
             Tag::Origin => KeyParam::Origin(<KeyOrigin>::from_cbor_value(raw)?),
             Tag::Purpose => KeyParam::Purpose(<KeyPurpose>::from_cbor_value(raw)?),
             Tag::KeySize => KeyParam::KeySize(<KeySizeInBits>::from_cbor_value(raw)?),
@@ -647,6 +660,7 @@ impl crate::AsCborValue for KeyParam {
             KeyParam::Digest(v) => (Tag::Digest, v.to_cbor_value()?),
             KeyParam::EcCurve(v) => (Tag::EcCurve, v.to_cbor_value()?),
             KeyParam::MlDsaVariant(v) => (Tag::MlDsaVariant, v.to_cbor_value()?),
+            KeyParam::MlKemVariant(v) => (Tag::MlKemVariant, v.to_cbor_value()?),
             KeyParam::Origin(v) => (Tag::Origin, v.to_cbor_value()?),
             KeyParam::Purpose(v) => (Tag::Purpose, v.to_cbor_value()?),
             KeyParam::KeySize(v) => (Tag::KeySize, v.to_cbor_value()?),
@@ -758,6 +772,12 @@ impl crate::AsCborValue for KeyParam {
             Tag::MlDsaVariant as i32,
             MlDsaVariant::cddl_ref(),
             "Tag_MlDsaVariant",
+        );
+        result += &format!(
+            "    [{}, {}], ; {}\n",
+            Tag::MlKemVariant as i32,
+            MlKemVariant::cddl_ref(),
+            "Tag_MlKemVariant",
         );
         result += &format!(
             "    [{}, {}], ; {}\n",
@@ -1118,6 +1138,7 @@ pub enum KeyPurpose {
     WrapKey = 5,
     AgreeKey = 6,
     AttestKey = 7,
+    Decapsulate = 8,
 }
 try_from_n!(KeyPurpose);
 
@@ -1157,6 +1178,7 @@ pub enum Tag {
     MinMacLength = 805306376,
     EcCurve = 268435466,
     MlDsaVariant = 268435467, // Only in >= v5 of the HAL
+    MlKemVariant = 268435468, // Only in >= v6 of the HAL
     RsaPublicExponent = 1342177480,
     IncludeUniqueId = 1879048394,
     RsaOaepMgfDigest = 536871115,

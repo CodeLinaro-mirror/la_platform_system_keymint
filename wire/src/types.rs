@@ -57,6 +57,7 @@ pub enum ValueNotRecognized {
     KeyFormat,
     KeyOrigin,
     MlDsaVariant,
+    MlKemVariant,
     SecurityLevel,
     Tag,
     TagType,
